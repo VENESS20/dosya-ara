@@ -10,3 +10,4 @@ $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
 $env:DOTNET_NOLOGO = '1'
 $env:TEMP = (New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot '.local/tmp')).FullName
 $env:TMP = $env:TEMP
+$env:DOSYAARA_SETTINGS_DIRECTORY = Join-Path $PSScriptRoot '.local/app-settings'

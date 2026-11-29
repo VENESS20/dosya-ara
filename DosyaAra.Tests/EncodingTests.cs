@@ -19,6 +19,7 @@ public sealed class EncodingTests
     public void Rejects_binary_and_utf32_and_accepts_empty_utf8_and_partial_prefix_character()
     {
         Assert.Null(EncodingDetector.Detect([1, 0, 2, 3, 0, 255, 8]));
+        Assert.Null(EncodingDetector.Detect([0, 1, 0, 255, 2])); // odd complete sample cannot be BOM-less UTF-16
         Assert.Null(EncodingDetector.Detect([255, 254, 0, 0, 65, 0, 0, 0]));
         Assert.Equal(65001, EncodingDetector.Detect([])!.Encoding.CodePage);
         Assert.NotNull(EncodingDetector.Detect([65, 66, 0xE2, 0x82])); // sampled prefix can end mid-character

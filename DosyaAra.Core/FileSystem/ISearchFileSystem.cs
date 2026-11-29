@@ -11,3 +11,5 @@ public interface ISearchFileSystem
     IEnumerable<SearchEntry> EnumerateDirectory(string path, CancellationToken token);
     Stream OpenRead(string path, CancellationToken token);
 }
+public interface ISearchFileSystemSession : ISearchFileSystem, IDisposable { }
+public interface ISearchSessionFactory { ISearchFileSystemSession CreateSearchSession(); }

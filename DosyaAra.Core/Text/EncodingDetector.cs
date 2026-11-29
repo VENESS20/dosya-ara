@@ -9,7 +9,7 @@ public static class EncodingDetector
         if (prefix.StartsWith(new byte[] { 255, 254 })) return new(new UnicodeEncoding(false, false, true), 2, "UTF-16 LE");
         if (prefix.StartsWith(new byte[] { 254, 255 })) return new(new UnicodeEncoding(true, false, true), 2, "UTF-16 BE");
         var skip = prefix.StartsWith(new byte[] { 239, 187, 191 }) ? 3 : 0;
-        if (skip == 0 && prefix.Length >= 4)
+        if (skip == 0 && prefix.Length >= 4 && prefix.Length % 2 == 0)
         {
             var pairs = prefix.Length / 2; int even = 0, odd = 0;
             for (int i = 0; i < pairs * 2; i++) if (prefix[i] == 0) { if (i % 2 == 0) even++; else odd++; }

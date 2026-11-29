@@ -16,6 +16,8 @@ public sealed class SearchEngine(ISearchFileSystem fileSystem)
     internal static bool IsFileSystemError(Exception ex) => ex is IOException or UnauthorizedAccessException or SecurityException;
     private async Task<SearchResult> RunAsync(SearchPlan plan, IProgress<FileSearchResult>? matches, IProgress<SearchProgress>? progress, CancellationToken requested)
     {
+        using var session = (fileSystem as ISearchSessionFactory)?.CreateSearchSession();
+        var reader = (ISearchFileSystem?)session ?? fileSystem;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(requested);
         var token = stop.Token;
         var queue = Channel.CreateBounded<SearchEntry>(new BoundedChannelOptions(plan.Options.QueueCapacity) { SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
@@ -43,7 +45,7 @@ public sealed class SearchEngine(ISearchFileSystem fileSystem)
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        var entry = fileSystem.GetEntry(root, token);
+                        var entry = reader.GetEntry(root, token);
                         if (!entry.IsLink && entry.IsDirectory) pending.Push(entry);
                         else if (!entry.IsLink) Issue(root, new IOException("Arama kökü klasör olmalı."));
                     }
@@ -54,11 +56,11 @@ public sealed class SearchEngine(ISearchFileSystem fileSystem)
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        directory = fileSystem.GetEntry(directory.FullPath, token);
+                        directory = reader.GetEntry(directory.FullPath, token);
                         if (directory.IsLink) continue;
                         if (!directory.IsDirectory) { Issue(directory.FullPath, new IOException("Dizin türü arama sırasında değişti.")); continue; }
                         if (!seenDirectories.Add(directory.DirectoryIdentity ?? directory.FullPath)) continue;
-                        foreach (var entry in fileSystem.EnumerateDirectory(directory.FullPath, token))
+                        foreach (var entry in reader.EnumerateDirectory(directory.FullPath, token))
                         {
                             token.ThrowIfCancellationRequested();
                             if (entry.IsLink) continue;
@@ -81,7 +83,7 @@ public sealed class SearchEngine(ISearchFileSystem fileSystem)
                 token.ThrowIfCancellationRequested(); Interlocked.Increment(ref examined);
                 if (!plan.Accepts(entry)) continue;
                 var outcome = plan.Content is null ? new FileOutcome(new(entry.FullPath, null, Array.Empty<LineMatch>()))
-                    : await ContentSearch.ReadAsync(fileSystem, entry, plan.Content, token).ConfigureAwait(false);
+                    : await ContentSearch.ReadAsync(reader, entry, plan.Content, token).ConfigureAwait(false);
                 if (outcome.Binary) Interlocked.Increment(ref binary);
                 if (outcome.Issue is not null) { issues.Enqueue(outcome.Issue); Interlocked.Increment(ref errors); }
                 if (outcome.Match is not null)
