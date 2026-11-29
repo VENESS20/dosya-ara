@@ -1,0 +1,12 @@
+$env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.local/dotnet'
+$env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.local/packages'
+$env:NUGET_HTTP_CACHE_PATH = Join-Path $PSScriptRoot '.local/http-cache'
+$env:NUGET_PLUGINS_CACHE_PATH = Join-Path $PSScriptRoot '.local/plugins-cache'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
+$env:DOTNET_NOLOGO = '1'
+$env:TEMP = (New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot '.local/tmp')).FullName
+$env:TMP = $env:TEMP

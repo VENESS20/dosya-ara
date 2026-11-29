@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DosyaAra.Core", "DosyaAra.Core\DosyaAra.Core.csproj", "{D183CEC2-AF4F-4E46-99E6-0E9C14F3FDE5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DosyaAra.App", "DosyaAra.App\DosyaAra.App.csproj", "{46788D7F-F286-468A-A277-07627ED8EB38}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DosyaAra.Tests", "DosyaAra.Tests\DosyaAra.Tests.csproj", "{7DDF4AFF-9D88-426C-AB46-76E00E566F3D}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D183CEC2-AF4F-4E46-99E6-0E9C14F3FDE5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D183CEC2-AF4F-4E46-99E6-0E9C14F3FDE5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D183CEC2-AF4F-4E46-99E6-0E9C14F3FDE5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D183CEC2-AF4F-4E46-99E6-0E9C14F3FDE5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{46788D7F-F286-468A-A277-07627ED8EB38}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{46788D7F-F286-468A-A277-07627ED8EB38}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{46788D7F-F286-468A-A277-07627ED8EB38}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{46788D7F-F286-468A-A277-07627ED8EB38}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7DDF4AFF-9D88-426C-AB46-76E00E566F3D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7DDF4AFF-9D88-426C-AB46-76E00E566F3D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7DDF4AFF-9D88-426C-AB46-76E00E566F3D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7DDF4AFF-9D88-426C-AB46-76E00E566F3D}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
