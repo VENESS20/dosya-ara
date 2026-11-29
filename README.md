@@ -1,67 +1,95 @@
-# DosyaAra — ilk kilometre taşı
+# DosyaAra v1
 
-Windows için salt okunur dosya adı/içerik arama uygulamasının Core motoru, kodlama tespiti ve doğruluk testleri hazırdır. WPF projesi şu anda **yalnız bilgilendirme kabuğudur**; işlevsel arama arayüzü, kabuk işlemleri ve ayar kaydı sonraki kilometre taşlarındadır. [Şartname](docs/SPEC.md), [plan ve uygulama kaydı](docs/PLAN.md).
+Windows için salt okunur dosya adı ve içerik araması. Birden çok klasör, joker ad kalıpları, düz metin/regex, tür-boyut-tarih süzgeçleri, canlı sonuç ağacı ve vurgulu bağlam önizlemesi sunar. Arayüz, renkler ve belge/büyüteç simgesi bu projeye aittir. [Şartname](docs/SPEC.md), [kilometre taşları](docs/PLAN.md), [manuel kontroller](docs/MANUEL-TEST.md).
 
-## Önkoşul ve komutlar
+## Çalıştırma
 
-Windows ve .NET 8 SDK gerekir. `dotnet --list-sdks` ile SDK **8.0.428** doğrulandı; global.json bu özellik bandının güncel yamalarını seçer. SDK kendiliğinden kurulmaz. Proje kökünde PowerShell:
+Windows ve .NET 8 SDK gerekir; geliştirmede SDK **8.0.428**, runtime **8.0.34** kullanıldı. global.json aynı özellik bandının güncel yamalarını seçer. Proje kökünde PowerShell:
 
 ```powershell
 . ./build-env.ps1
 dotnet --list-sdks
 dotnet build -c Release
 dotnet test --logger 'console;verbosity=detailed'
-dotnet run --project DosyaAra.App
+dotnet run -c Release --project DosyaAra.App
 ```
 
-Her terminalde önce build-env.ps1 yükleyin: CLI home, NuGet önbellekleri ve TEMP/TMP yalnız kökün `.local/` dizinine gider. CLI telemetrisi, sertifika oluşturma, araç PATH ve workload bildirimleri kapatılır. İlk test paketi restore'u NuGet erişimi gerektirebilir; uygulama/Core ağ veya telemetri kodu içermez. `.local/` ve `work/` Git dışında tutulur. Testler Windows gerektirir; fixture'lar yardımcı betik kullanılmasa bile bu projenin `.local/tmp` dizinini bulur ve dışarıda fixture oluşturmayı reddeder.
+Derlenmiş uygulama `DosyaAra.App/bin/Release/net8.0-windows/DosyaAra.App.exe` yolundadır. Her yeni geliştirme terminalinde build-env.ps1 yükleyin. CLI home, NuGet önbellekleri ve TEMP/TMP `.local/` altında; CLI telemetrisi, sertifika oluşturma ve PATH/workload bildirimleri kapalıdır. İlk paket restore'u NuGet erişimi gerektirebilir; uygulama ağ/telemetri kodu içermez. `.local/` ve `work/` Git dışında tutulur.
 
-## Yapı ve Core kullanımı
+Normal kullanımda son geçerli arama, en fazla 12 son arama ve pencere ayarları `%AppData%\DosyaAra\settings.json` içinde saklanır. Ayar dosyası 1 MB, kalıcı klasör/uzantı/dışlama listeleri 128 öğeyle sınırlıdır. Geliştirme betiği `DOSYAARA_SETTINGS_DIRECTORY` değişkeniyle hedefi kökün `.local/app-settings` dizinine yönlendirir. Testler kendi proje içi hedefini kullanır; gerçek AppData'ya yazmaz. Açılış seçenekleri doldurur, kendiliğinden arama başlatmaz. Bozuk/erişilemeyen JSON'da varsayılanlar ve açıklama gösterilir.
 
-- DosyaAra.Core (net8.0): WPF/paket bağımlılığı olmadan SearchEngine, ISearchFileSystem, WindowsSearchFileSystem, kodlama ve süzgeçler.
-- DosyaAra.App (net8.0-windows, WPF): bu aşamada yalnız açıklama penceresi; dosya taramaz, AppData yazmaz.
-- DosyaAra.Tests (net8.0, xUnit): bellekte sahte FS ve kendine ait gerçek geçici dosyalar. Kullanıcı verileri aranmaz/değiştirilmez; kendi fixture'ları sonunda temizlenir.
+## Kullanım
+
+1. **Seç…** ile klasör ekleyin veya yol yazıp **Ekle**'ye basın. Çoklu kök desteklenir. **Çıkar** yalnız arama listesinden kaldırır; dosya silmez. Alt klasörler seçeneğini ve dışlanan klasör adlarını ayarlayın.
+2. Ad kalıbı `*.txt`, `rapor?.*`, `*` gibi tüm dosya adına uygulanır. Uzantıları `txt; cs; md` veya `.txt, .cs` biçiminde ayırın; boş tümüdür. Dışlamalar klasörün son adına uygulanır; varsayılanlar node_modules, .git, bin, obj'dir. Açıkça kök verilen klasör dışlanmaz.
+3. İçerik boşsa yalnız ad ve metadata aranır; dosya içeriği açılmaz. Doluysa düz metin, büyük/küçük harf, tam kelime veya regex seçin. Regex satır bazlıdır; çok satırlı eşleşme yoktur.
+4. Boyut sınırları tam **bayt** sayısıdır; boş sınır sınırsızdır. Tarihler seçilen yerel günün başlangıcı/sonu dahil olacak şekilde UTC'ye çevrilir. Tüm sınırlar dahildir.
+5. **Ara** sonuçları arama sürerken ekler. Dosya okları eşleşen satırları açar; dosya ya da satır seçimi sağdaki salt okunur önizlemeyi değiştirir. Eşleşmeler vurgulu, bir önceki/sonraki satır bağlamı görünür. **İptal** yalnız tamamen doğrulanmış dosya sonuçlarını korur.
+6. Sağ tık: **Gezgin'de göster**, **Yolu kopyala**, **Varsayılan programla aç**. Dosya burada değiştirilmez. Bilinen yürütülebilir/betik uzantıları (ör. .exe, .bat, .ps1), bağlantılar ve Shell'in başka ada normalleştirebileceği özel adlar reddedilir. Dosyayı açtıktan sonraki davranış ve diğer uzantıların ilişkileri varsayılan uygulamaya aittir.
+7. Son aramalar listesinden seçim, sorguyu tekrar doldurur; otomatik çalıştırmaz. **Atlananlar…** erişim, bozuk kodlama ve regex timeout hatalarını gösterir. İkili dosyalar ayrı sayılır.
+
+Çok uzun satırlar önizlemede ilk eşleşmenin çevresinden kısaltılır: sonuç satırında yaklaşık 240, önizlemede 12.000, bağlamda 2.000 karakter; en çok 256 görünür vurgu. Arama tam satırda yapılır ve Core eşleşmeleri kesilmez. Sıfır uzunluklu regex eşleşmesi dik çizgiyle gösterilir. Sonuç ağacı sanallaştırılır; testte 20.000 dosyanın yalnız görünür satırları oluşturulur.
+
+## Mimari
+
+- **Core / net8.0:** WPF ve harici paket bağımlılığı yoktur. SearchEngine, ISearchFileSystem, WindowsSearchFileSystem, kodlama ve süzgeçler.
+- **App / net8.0-windows:** WPF/MVVM; UI dispatcher'a toplu canlı sonuç aktarımı, sanallaştırılmış dosya→satır ağacı, vurgulu önizleme, JSON ve kabuk servisleri.
+- **Tests / net8.0-windows:** xUnit, fake FS, benzersiz gerçek geçici ağaçlar, STA pencere/bitmap testleri ve fiziksel dosya benchmark'ı.
+
+Core kullanımı:
 
 ```csharp
 var engine = new SearchEngine(new WindowsSearchFileSystem());
-var options = new SearchOptions {
+var result = await engine.SearchAsync(new SearchOptions {
     Roots = new[] { @"C:\benim-klasorum" },
-    NamePattern = "*.txt",
-    ContentPattern = "aranan metin",
-    MaxParallelism = 4
-};
-var result = await engine.SearchAsync(options,
-    matches: new Progress<FileSearchResult>(file => { /* tamamlanmış dosya sonucu */ }),
-    cancellationToken: cancellationToken);
+    NamePattern = "*.txt", ContentPattern = "aranan", MaxParallelism = 4
+}, matches: new Progress<FileSearchResult>(file => { /* tamamlanmış dosya */ }),
+   cancellationToken: cancellationToken);
 ```
 
-Options doğrulama/regex derleme IO başlamadan yapılır; arama arka plana geçer. Çoklu kök ve alt klasör seçimi vardır. Windows dizinleri Volume GUID + dosya kimliğiyle tekilleştirilir: farklı harf/uzun yol öneki veya iç içe kökler aynı dizini tekrar aratmaz; büyük/küçük harfe duyarlı ayrı dizinler korunur. Özel reader kimlik sağlamazsa tam yol kullanılır. Varsayılan dışlamalar node_modules, .git, bin, obj'dir ve doğrudan klasör adına joker kalıp olarak uygulanır; açıkça kök verilen klasör dışlanmaz. Ad kalıbı tüm dosya adına uygulanır: `*` herhangi uzunluk, `?` tek karakter; harfe duyarsız ve kültürden bağımsızdır. Uzantılar `txt`/`.txt` listesi; boyut ve UTC değiştirme tarihi sınırları dahildir.
+Seçenekler ve regex IO öncesi doğrulanır. Dosya kuyruğu sınırlıdır (varsayılan 256); işçi sayısı 2–16, API'de 1–64. Aynı Windows dizini Volume GUID + file ID ile tekilleştirilir; harf/uzun yol öneki ve iç içe kökler tekrar tarama üretmez. Ayrı harfe duyarlı dizinler korunur; dosya hardlink yolları ayrı aranır. Özel reader kimlik sağlamazsa tam yol kullanılır.
 
-Null/boş ContentPattern yalnız ad/metadata aramasıdır, dosya açılmaz. Dolu içerik sorgusu satır bazındadır: literal veya regex; case ve tam kelime seçilebilir. Regex CultureInvariant'dır; Türkçe İ/ı için Türkçe dilsel eşitleme yapılmaz. Tam kelime sınırında Unicode harf, işaret, rakam ve alt çizgi kelime karakteridir. Regex varsayılan 100 ms, API'de 1–500 ms eşleşme zaman aşımına sahiptir; sonsuz timeout reddedilir. Zaman aşımı dosya hatası olarak sayılır, o dosyanın geçici eşleşmeleri atılır.
+Windows araması kendine ait oturumda en çok 128 dizinin güvenli parent lease'ini LRU olarak saklar. Dosya açılırken aktif borrower'ın lease'i evict edilmez; cache dışındaki doğrudan çağrılar yine tekil lease kullanır. Başarı/iptal/fatal hata sonunda bütün işler beklendikten sonra cache kapanır. Bu bir dosya indeksi değildir; aramalar arasında veri tutulmaz. Cache'teki içerik klasörü veri yazma paylaşımı vermez; atalar yeniden adlandırılamaz. Bu yüzden bazı dizin işlemleri arama boyunca geçici engellenebilir. Aranan dosyalar yalnız okunur.
 
-Dosya sonuçları satır numarası (1 tabanlı), metin, UTF-16 offset/uzunluk eşleşmeleri ve bir önceki/sonraki satır bağlamını taşır. Sıfır uzunluklu regex eşleşmeleri korunur. Çok satırlı regex araması yoktur. Dosya tamamen doğrulanınca canlı dosya sonucu yayımlanır; bu sayede sondaki NUL/bozuk kodlama önceki satırları yanlış sonuç olarak yayımlamaz. Canlı dosya callback'leri paralel işçilerden gelebilir; alıcı thread-safe olmalı veya UI bağlamında Progress<T> oluşturmalıdır. Sonuç dosyaları sonda deterministik yol sırasındadır; canlı sıra garanti edilmez.
+Canlı dosya callback'leri arka plan işçilerinden gelebilir; alıcı thread-safe olmalı veya UI bağlamında Progress<T> kullanmalıdır. App aktarımı toplu/coalesced dispatcher çağrıları yapar ve eski aramaların geciken bildirimlerini reddeder. Core son sonuçları deterministik yol sırasına koyar; UI canlı geliş sırasını korur. Satır numarası 1 tabanlıdır, eşleşme aralıkları UTF-16 offset/uzunluktur.
 
-FilesExamined içerik/metadata süzgeci uygulanmadan önce işçi tarafından ele alınan gerçek dosyaları, FilesMatched yayımlanan başarılı dosyaları sayar. BinaryFilesSkipped ayrı, erişim/dizin/bozuk kodlama/regex timeout Issues ve Errors altında sayılır. İptal exception yerine IsCancelled ve tamamlanmış dosyalardan tutarlı kısmi sonuç döndürür; yarım dosya yayımlanmaz. Beklenmeyen programlama/callback hatası diğer işleri iptal eder ve hepsi durduktan sonra çağırana iletilir.
+## Kodlama, güvenlik ve sınırlar
 
-## Kodlama ve güvenlik sınırları
+- UTF-8 (BOM'lu/BOM'suz) ve UTF-16 LE/BE desteklenir. İlk 8192 baytta BOM önceliklidir. BOM'suz UTF-16 için çift uzunluklu örnekte bir NUL sütunu en az %30, diğeri en çok %5 olan ASCII ağırlıklı sezgi kullanılır. BOM'suz keyfi metnin kodlaması kesin bilinemez; CJK ağırlıklı UTF-16 tanınmayabilir. Legacy ANSI/Windows-1254 ve UTF-32 desteklenmez.
+- UTF-16 tespitinden önce ham NUL ile eleme yapılmaz. UTF-8 örneğinde veya çözülmüş metnin herhangi yerinde NUL ikili sayılır; bozuk kodlama hata sayılır. Sondaki NUL/bozuk bayt, dosyanın önceki geçici eşleşmelerini de iptal eder. Bu nedenle canlı dosya sonucu dosya tamamen doğrulanınca yayımlanır. Seek gerekmeyen ve kısa okuma yapan stream'ler desteklenir.
+- İçerik regex'i CultureInvariant'dır; Türkçeye özel İ/ı dilsel eşitlemesi yapılmaz. Tam kelimede Unicode harf/işaret/rakam/alt çizgi sınırı kullanılır. Regex timeout varsayılan 100 ms, API'de 1–500 ms'dir; sonsuz timeout reddedilir. Katastrofik geri izleme test edilir; timeout dosyayı atlar.
+- Native okuyucu OPEN_REPARSE_POINT ve handle tür kontrolü kullanır; sembolik bağlantı/junction ve bağlantılı atalar izlenmez. Dizinler geçici olarak yeniden adlandırılamayacak biçimde sabitlenir, dosya yalnız okunur; bitiş/iptalde handle'lar kapanır. Unicode/uzun `\\?\` yollar desteklenir. UNC ve ağ sürücüleri açılmadan reddedilir.
+- Ayar dizini kökten aşağı pinlenir; eksik doğrudan çocuk yalnız üstü pinliyken oluşturulur. Okuma native no-follow handle kullanır; JSON bellekte hazırlanır; yalnız tek linkli normal dosya olduğu native no-follow handle ile doğrulandıktan sonra, dizin koruması bırakılmadan doğrudan yazılır. Bu kayıt atomik değildir; ani kesinti/IO hatası JSON'u bozabilir ve sonraki açılışta varsayılanlar kullanılır. Bu, kullanıcının aranan dosyalarını değiştirmek değildir. Testler bu yazımı yalnız kendi proje içi hedefinde yapar.
+- Uygulamada dosya değiştirme/silme/taşıma, indeks servisi, arşiv/Office/PDF içerik çıkarma, yönetici isteği, ağ veya telemetri yoktur. Test temizliği yalnız testin oluşturduğu geçici veriyi kapsar. Panoya kopyalama testte fake servise yönlendirilir; kullanıcının panosu değiştirilmez.
+- Dosya dış süreççe değişebilir; arama atomik disk görüntüsü değildir. İptalde tutarlı kısmi sonuç ve son sayaçlar döner. Beklenmeyen programlama/callback hatası diğer işleri durdurup hepsini bekler. Bloke işletim sistemi IO'su zorla kesilemez. Çok uzun tek satır ve eşleşmeler/bağlam bellekte tutulur; keyfi büyüklükte dosyada sabit bellek garantisi yoktur.
 
-- UTF-8 (BOM'lu/BOM'suz), UTF-16 LE/BE desteklenir. İlk 8192 baytta BOM önceliklidir. BOM'suz UTF-16 için en az iki bayt çifti, bir sütunda en az %30 NUL, diğerinde en çok %5 NUL olan ASCII ağırlıklı sezgi kullanılır. BOM'suz keyfi metnin kodlamasını kesin bilmek mümkün değildir; CJK ağırlıklı BOM'suz UTF-16 tanınmayabilir. Legacy ANSI/Windows-1254 ve UTF-32 bu sürümün kapsamı değildir.
-- UTF-16 tespitinden önce ham NUL kontrolü yapılmaz. UTF-8 örneklemesinde veya çözülmüş metnin herhangi yerinde NUL ikili sayılır; bozuk kodlama hata olarak atlanır. Örneklemenin ortasında kesilen UTF-8 karakteri sonraki baytlarla tamamlanır. Seek gerekmeyen akışlar desteklenir.
-- Native Windows okuyucusu reparse/junction hedefini ve bağlantılı ataları izlemez. Dizinleri kökten aşağı OPEN_REPARSE_POINT ile açıp türünü kontrol eder; no-share-delete handle'larıyla okuma boyunca yeniden adlandırmayı engeller. Dosya açılışı da reparse hedefini takip etmez. Geçici paylaşım kısıtı bitiş/iptalde kalkar. Unicode ve uzun `\\?\` yollar desteklenir.
-- UNC, extended UNC ve ağ sürücüsü kökleri açılmadan reddedilir; ağ bu sürümün kapsamı dışındadır.
-- Yalnız metadata/içerik okuma vardır. Dosya yazma/değiştirme/silme/taşıma, yönetici izni, indeks, kabuk işlemleri ve AppData kaydı bu taşta yoktur. Testte silinen/taşınan veriler yalnız testin kendi oluşturduğu fixture'lardır. Dosya içeriğinin dış süreç tarafından değiştirilmesi engellenmez; arama atomik disk görüntüsü değildir. Farklı hardlink yolları ayrı aranır.
-- Dosya bütünü metin olarak belleğe alınmaz; satır akışı kullanılır. Ancak tek çok uzun satır ve bütün eşleşmeler/bağlamları bellekte tutulur; sınırsız büyüklükte girdi için sabit bellek garantisi verilmez. Sınırlı dosya kuyruğu varsayılan 256, işçi sayısı 2–16 (API'de 1–64). Bloke işletim sistemi IO'su zorla kesilemez; iptal testleri iptale duyarlı okuyucuyla <1 sn doğrulanır.
+## Doğrulama ve performans yöntemi
 
-## Doğrulama
+5.000 gerçek dosya/25 klasörde UTF-8/BOM ve UTF-16 LE/BE; dört sorgu türünün dosya, satır no, metin ve eşleşme aralıkları ayrı Directory.EnumerateFiles + File.ReadLines + Regex referansıyla birebir karşılaştırılır. Referans Core yardımcılarını kullanmaz. Joker/süzgeç/tarih, Türkçe, çok uzun/boş satır, geç NUL/bozuk kodlama, silinen/kilitli dosya, döngü junction, iptal <1 sn ve timeout testleri vardır. Gerçek XAML şablonları, satır seçimi/önizleme, ayar roundtrip/bozuk JSON/IO hatası ve junction yönlendirmesine karşı testler eklenmiştir.
 
-Önce eksik API'ye karşı 19 testin beklenen başarısızlığı görüldü. İlk uygulamada 19/19; Windows güvenlik testleriyle 23/23 geçti. İnceleme ve ek sınır testleriyle **28/28** oldu. Dizin takma yol regresyonu düzeltmeden önce 2 yerine 6 sonuç üreterek başarısız oldu; kimlikle tekilleştirmeden sonra geçti. Son doğrulama kaydı PLAN.md'dedir.
+50.000 gerçek UTF-8 dosya, 250 alt klasör, her dosyada 64 adet 250 karakterlik dolgu satırı ve bir başlık; **803.550.000 bayt**, her 50 dosyadan birinde `needle`, toplam 1.000 eşleşen dosya/satır. Referans tek iş parçacıklı File.ReadLines+Regex'tir. Oluşturma/temizleme ölçüm dışında; referans önce, paralel sonra çalışır. Veri yeni oluşturulmuştur; disk önbelleği temizlenmez, sıra/cache/yük sonuçları etkiler. Hızlanma salt iş parçacığı etkisi değil, iki uygulamanın toplam farkıdır; Core ayrıca bağlantı/kodlama kontrolü ve sonuç modeli kurar. Makine: Windows, Intel Core i7-13700H, SDK 8.0.428 / .NET 8.0.34.
 
-5.000 gerçek dosya, 25 alt klasör, UTF-8/BOM ve UTF-16 LE/BE karışımıyla dört bağımsız karşılaştırma yapılır: literal case-insensitive, literal case-sensitive, tam kelime ve regex/Türkçe. Referans ayrı Directory.EnumerateFiles + File.ReadLines + Regex döngüsüdür; üretim kodlama/matcher/süzgeç/traversal kodunu kullanmaz. Her eşleşmenin tam yolu, satır no, metni, başlangıcı ve uzunluğu birebir karşılaştırılır; önce/sonra bağlam ayrıca doğrulanır.
+Önceki ölçümler, sonucun yük/önbellek koşullarına ne kadar bağlı olduğunu gösterir:
 
-Diğer testler: wildcard ve metadata sınırları, Türkçe kültür, sıfır uzunluklu regex, 300.000 karakterli satır, geç NUL/bozuk kodlama, eksik/kilitli dosya, junction döngüsü ve bağlantılı ata, Unicode/uzun yol, canlı sonuç, sınırlı paralellik, dolu kuyrukta iptal ve fatal callback, kötü/katastrofik regex.
+| Motor / koşu | Referans | Paralel | Hızlanma | İlk Core sonucu |
+|---|---:|---:|---:|---:|
+| İlk sürüm, Release | 46,534893 sn | 22,588456 sn | 2,0601× | 2.643,73 ms |
+| Tahsis optimizasyonu, Debug / yüklü koşu | 728,761152 sn | 60,132388 sn | 12,1193× | 4.334,33 ms |
+| Aynı motor, hızlı referans koşusu | 15,186488 sn | 15,218310 sn | 0,9979× | 3.274,63 ms |
+| Cache'li motor / yüklü Debug tam test | 849,576897 sn | 44,865583 sn | 18,9360× | 881,44 ms |
+| Son sürüm / Debug tam test | 22,497924 sn | 3,047099 sn | 7,3834× | 559,24 ms |
 
-50.000 dosya/1 GB ölçek ve **2× hızlanma**, ilk sonucun ekranda görünme süresi henüz ölçülmedi; bunlar sonraki taşın ölçütleridir. Buradaki doğruluk testi çalışma süresi bir performans/hızlanma iddiası değildir. İşlevsel UI, ayarlar, kabuk ve manuel UI/DPI kontrol listesi sonraki taşlara aittir.
+0,9979× ölçümü 2× hedefini geçmedi; dosya başına tekrarlanan parent açılışları bunun ardından aramaya özel güvenli lease cache'ine alındı. Eşik veya veri kümesi değiştirilmedi. Son koşuda 50.000 dosya incelendi, bağımsız referansla aynı 1.000 eşleşme doğrulandı; **16.409 dosya/sn** işlendi. İlk UI karesi **1.154,14 ms** ölçüldü (ilk koleksiyon gelişi 939,31 ms, layout/raster artışı 214,83 ms). Önceki yüklü koşularda ilk UI karesi 946,10 ms ve 14.694,76 ms idi. Donanım/yük/cache kontrol edilmediğinden bunlar karşılaştırılabilir bir algoritma laboratuvar serisi veya tüm diskler için hız garantisi değildir. Özellikle önceki referansın 849,58 sn sürmesi yük etkisini gösterir; 18,94× ya da 7,38× genel hız garantisi değildir. Ham son kayıt: `work/final-v1-tests.log` (yerel, Git dışında).
 
-## Paket lisansları
+İlk UI sonucu ayrı aramada gerçek MainWindow/TreeView şablonları, layout ve 1400×900 RenderTargetBitmap raster'ı ile ölçülür; pencere oluşturma/boş kare dışarıda, aramadan ilk dosya satırının çizimine kadar süre içeridedir. Bu başsız STA kare ölçümü fiziksel monitörün scanout süresi değildir. Gerçek masaüstü örnek aramasında da ilk görünür sonuç 289 ms olarak gözlendi (küçük örnek; 50.000 dosyalık ölçüm değildir).
 
-Yalnız test projesi paket kullanır: Microsoft.NET.Test.Sdk 17.8.0 (MIT), xunit 2.5.3 ve xunit.runner.visualstudio 2.5.3 (Apache-2.0). Core/App yalnız .NET/WPF kullanır.
+```powershell
+. ./build-env.ps1
+dotnet test -c Release --filter Category=Performance --logger 'console;verbosity=detailed'
+```
+
+Benchmark'ın dosya başına dolgu satır sayısı değiştirilerek toplam ~1 GB'a ölçeklenebilir; varsayılan yaklaşık 804 MB'dır. Tam `dotnet test` performans testini de çalıştırır ve fixture kurma/temizleme nedeniyle birkaç dakika veya disk/yüke göre daha uzun sürebilir. Zamanlar test çıktısına yazılır; eşleşme sayısı referansla aynı ve hızlanma en az 2× olmalıdır.
+
+## Lisanslar
+
+Core/App harici NuGet paketi kullanmaz. Test paketleri Microsoft.NET.Test.Sdk 17.8.0 (MIT), xunit 2.5.3 ve xunit.runner.visualstudio 2.5.3 (Apache-2.0); restore metadata/lisansları doğrulandı. Simge `build/CreateIcon.ps1` ile projeye ait çizimden yeniden üretilebilir.

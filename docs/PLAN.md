@@ -1,6 +1,6 @@
 # DosyaAra uygulama planı
 
-> Uygulayıcı: executing-plans ile bu oturumda uygula; kullanıcının açık talebi ilk taşı bitirmektir. Sonraki taşlar bu teslimin dışındadır.
+> Uygulayıcı: executing-plans ile bu oturumda uygula. İlk taş e81764e ile tamamlandı; kullanıcının yeni etkin hedefi kalan 2–4. taşlarla DosyaAra v1'in tamamıdır.
 
 **Amaç:** SPEC.md'deki salt okunur Windows arama uygulamasını kilometre taşlarıyla geliştirmek.
 **Mimari:** Core, enjekte edilen ISearchFileSystem üzerinden dizinleri gezer, sınırlı kuyruktan paralel dosya arar. Kodlama ve içerik eşleştirme arayüzden bağımsızdır; değişmez dosya/satır sonuçları canlı bildirilebilir. WPF ilk taşta yalnız bilgilendirme kabuğudur.
@@ -38,23 +38,23 @@
 ## 2. MVVM ve canlı WPF arayüzü
 
 **Dosyalar:** App/ViewModels/, Views/, Controls/; STA/viewmodel testleri.
-- [ ] Çoklu kök ekleme, tüm seçenek/süzgeçler, canlı sonuç ağacı, iptal ve atlananlar listesi.
-- [ ] Dosya→satır, vurgu ve önce/sonra bağlam; sağ önizleme ve sanallaştırma.
-- [ ] Kültür, hızlı arka arkaya arama, eski progress, seçimin korunması, büyük sonuç testi.
-- [ ] Build, tam test, Türkçe commit.
+- [x] Çoklu kök ekleme, tüm seçenek/süzgeçler, canlı sonuç ağacı, iptal ve atlananlar listesi.
+- [x] Dosya→satır, vurgu ve önce/sonra bağlam; sağ önizleme ve sanallaştırma.
+- [x] Kültür, hızlı arka arkaya arama, eski progress, seçimin korunması, büyük sonuç testi.
+- [x] Build, tam test, Türkçe commit.
 
 ## 3. Kabuk, ayarlar ve güvenlik bütünleştirmesi
 
 **Dosyalar:** App/Services/, ayar/kabuk testleri; SPEC varsayımları.
-- [ ] Gezgin'de göster, yolu kopyala, varsayılan programla aç; silme/değiştirme yok.
-- [ ] Son arama/ayar JSON'u AppData/DosyaAra; geliştirme/testte kök içi enjekte edilen hedef; bozuk JSON ve yazma hatası.
-- [ ] Gerçek pencere şablonları, erişim hataları, bağlantı ve kapatırken iptal; build/test/commit.
+- [x] Gezgin'de göster, yolu kopyala, varsayılan programla aç; silme/değiştirme yok.
+- [x] Son arama/ayar JSON'u AppData/DosyaAra; geliştirme/testte kök içi enjekte edilen hedef; bozuk JSON ve yazma hatası.
+- [x] Gerçek pencere şablonları, erişim hataları, bağlantı ve kapatırken iptal; build/test/commit.
 
 ## 4. Performans ve v1 bitişi
 
-- [ ] 50.000 gerçek dosyalı, ~1 GB'a ölçeklenebilir sentetik ağaç; oluşturma/temizleme hariç arama/ref süreleri, hızlanma ve ilk sonuç süresi. En az 2× hedefi dürüst raporla; yöntemi/eşleşme sayısını README'ye yaz.
-- [ ] README kurulum/kullanım/güvenlik/ölçümler; docs/MANUEL-TEST.md gerçek UI, Gezgin, açma, clipboard, DPI/tema listesi.
-- [ ] Tüm SPEC ölçütleriyle son denetim; Release build, tam test, inceleme ve Türkçe commit. Push yok.
+- [x] 50.000 gerçek dosyalı, ~1 GB'a ölçeklenebilir sentetik ağaç; oluşturma/temizleme hariç arama/ref süreleri, hızlanma ve ilk sonuç süresi. En az 2× hedefi dürüst raporla; yöntemi/eşleşme sayısını README'ye yaz.
+- [x] README kurulum/kullanım/güvenlik/ölçümler; docs/MANUEL-TEST.md gerçek UI, Gezgin, açma, clipboard, DPI/tema listesi.
+- [x] Tüm SPEC ölçütleriyle son denetim; Release build, tam test, inceleme ve Türkçe commit. Push yok.
 
 ## Tasarım kararları (ilk taş)
 
@@ -71,3 +71,27 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - İptal testi <1 sn sınırını sağlar; dolu kuyrukta iptal/fatal callback testleri bitişte bütün işlerin durduğunu sınar. Katastrofik `(a+)+$` 30.000 karakterde 10 ms timeout ile atlanır. Yalnız kendi geçici dosyaları oluşturuldu; junction hedefi izlenmedi, native handle'lar kapandıktan sonra fixture'lar temizlendi. Test fixture kökü yardımcı betik olmadan da projenin `.local/tmp` dizinine sabitlenir.
 - Core WPF/paket bağımsızdır; test paketlerinin MIT/Apache lisansları kök içindeki restore metadata/lisanslarından doğrulandı. App yalnız bilgi penceresidir. Kullanıcı verisi aranmadı/değiştirilmedi, gerçek AppData'ya yazılmadı; ağ/telemetri/yükseltme/kalıcı dosya işlemi eklenmedi.
 - İlk taş tamamlandı. İşlevsel WPF/MVVM, kabuk/ayarlar, manuel UI listesi, 50.000 dosyada ≥2× hızlanma ve ilk sonucun ekrana düşmesi ölçümleri **2–4. taşlarda açık** bırakıldı; bunlar tamamlandı/ölçüldü diye gösterilmez.
+
+## v1 bütünleştirme kaydı
+
+- Yeni etkin hedefle 2–4. taşlar uygulandı. WPF/MVVM, çoklu kök ve bütün süzgeçler, toplu canlı sonuç, ağaç/satır/bağlam, uzun satır kırpma, üç kabuk işlemi, ayarlar/geçmiş ve özgün simge eklendi. Kaynaklar aynı çalışma ağacında birlikte bütünleştirildi; bağımlı App servisleri arayüzle birlikte geliştirilir, güvenlik ve ölçüm kanıtları ayrı commit'lerle kaydedilir.
+- ViewModel'in üç ilk testi eksik API'de kırmızı görüldü, uygulama sonrası geçti. Uzun satır vurgu testi de kırmızıdan yeşile geçirildi. Gerçek STA MainWindow şablonları, seçim/geçmiş/JSON, 20.000 isim sonucunda sanallaştırma doğrulandı.
+- Son aktarımda UI input'unu bekleten toplu Drain(all) davranışı yeni input-heartbeat testiyle kırmızı görüldü; 128'lik gruplar arası UI yield ile düzeltildi. Geçersiz sayı girilip kapanınca son başarılı sorgunun korunması için regression kırmızı→yeşil yapıldı. Geç gelen progress son durumun üstüne yazmaz.
+- İncelemenin önemli bulgusu ayar dizinindeki check/use junction yarışıydı. Kökten aşağı native lease, pinli parent altında tek çocuk oluşturma, no-follow dosya okuma ve CreateNew temp/atomik JSON ile kapatıldı. Dizin yeniden adlandırma ve junction hedefinin okunmaması/yazılmaması testleri geçti; inceleyici düzeltmede önemli açık bulmadı.
+- NUL içeren tek uzunluklu BOM'suz örneğin UTF-16 sayılması regression ile kırmızı görüldü; BOM'suz sezgi yalnız çift uzunlukta uygulanır. BOM'lu bozuk UTF-16 hâlâ encoding hatasıdır. Eşleşmeyen satırlarda tahsis azaltımı (ArrayPool, Regex.EnumerateMatches) bağımsız 5.000 dosya referansından geçer.
+- İlk 50.000/803.550.000 bayt Release ölçümü 2,0601× geçti; yüklü Debug ölçümü 12,1193× geçti ve ayrı UI raster karesi 14.694,76 ms ölçüldü. Sonraki daha hızlı referans koşusunda 0,9979× nedeniyle test başarısız oldu (40 testten39 geçti). Eşik/dataset düşürülmedi; per-file parent açılışı maliyeti aramaya özel 128 girişli LRU lease cache'iyle azaltıldı.
+- Session testi önce eksik factory/motor kullanımıyla 5/5 kırmızı oldu; uygulama sonrası mevcut testlerle 44/44 non-performance geçti. Dizin veri yazma handle'ını engelleme testi kırmızıdan geçirildi; dir handle paylaşımı yalnız Read oldu. Aktif borrower evict edilmez, dispose/eviction pinleri bırakır; başarı/iptal/fatal oturum çıkışları testlidir. Son delta bağımsız incelemede önemli kusur göstermedi.
+- Ruling: kalıcı indeks yerine yalnız arama ömürlü güvenli LRU — tekrar eden native ancestor maliyetini azaltırken reparse güvenliğini korumak için — maliyeti en fazla128 dizinin/atalarının geçici handle'ları ve dizin mutation paylaşım kısıtıdır. Scope tüm worker'lar bitince kapanır; farklı aramalar cache paylaşmaz.
+- Son paylaşım düzeltmesi: tüm atalarda yalnız Read paylaşımı ayar JSON'unun atomik değişimini ve evict edilen dizinin yeniden adlandırılmasını engelledi (eski tam koşuda dört test). Kısıt yalnız cache'teki gerçek içerik klasörüne daraltıldı; atalar ve doğrudan ayar lease'leri Read|Write paylaşır, Delete paylaşmaz. Güncel Release non-performance testleri 45/45 geçti (`work/leaf-share-tests.log`); son kaynakla tam koşu ayrıca kaydedilir.
+- Görsel kontrol yalnız üretilmiş proje içi iki klasörde yapıldı: UTF-8/UTF-16, satır açma, iki vurgu ve önce/sonra bağlam görüldü. Kendi notlar.txt örneği Gezgin'de seçildi, varsayılan Not Defteri'nde açılıp değiştirilmeden kapatıldı. UI ilk kare289 ms gösterdi (küçük örnek). Pano değiştirilmedi; DPI/tema maddeleri manuel listede açık. Ayarlar .local/preview-settings hedefindeydi, gerçek AppData kullanılmadı.
+- Bir ek Debug derleme çalışan tam testin DLL'lerini kilitledi; bu tek yapılandırma çakışmasıydı. Canlı tam koşu durdurulmadı; diğer yapılandırmada küçük testler tamamlandı ve sonraki tam doğrulamalar sıraya alındı. Aktif süreç/session handle'ları doğrulanarak beklendi, gözlem zaman aşımı nedeniyle koşu yeniden başlatılmadı.
+
+## Son doğrulama — v1
+
+- Entegre kodla `dotnet build -c Release`: **0 uyarı, 0 hata** (`work/verified-v1-build.log`). Ardından `dotnet test --logger 'console;verbosity=detailed'`: **46/46 başarılı**, atlanan yok; 17,7586 dakika (`work/verified-v1-tests.log`). Son ayar koruması deltası aşağıda ayrıca kaydedilir.
+- 5.000 gerçek dosyalı bağımsız File.ReadLines+Regex karşılaştırması dosya/satır/metin/aralık kümesini birebir doğruladı. Katastrofik regex timeout, <1 sn iptal, bağlantı güvenliği, tüm süzgeçler, kodlamalar, canlı sonuç ve gerçek WPF şablon/sanallaştırma testleri geçti.
+- Önceki cache'li 50.000 dosya / **803.550.000 bayt** koşusunda referans **849,576897 sn**, paralel **44,865583 sn**, hızlanma **18,9360×**, **1.114 dosya/sn**; aynı **1.000 eşleşme** doğrulandı. İlk Core sonucu **881,44 ms**; ayrı aynı-fixture UI aramasında ilk koleksiyon gelişi **920,06 ms**, gerçek layout/raster ilk karesi **946,10 ms** (artış **26,04 ms**). Yük/cache denetlenmediğinden genel hız garantisi değildir; önceki başarısız ölçüm README'de korunur.
+- Test fixture'ları kendi proje içi ağaçlarını temizledi. Gerçek kullanıcı verisi/pano/AppData değiştirilmedi. SDK/paket engeli yok; ağ/telemetri/yükseltme/push eklenmedi. Manuel DPI/tema ve pano kullanıcı adımları MANUEL-TEST.md'de işaretlenmeden bırakıldı; tümünün elle yapıldığı iddia edilmez.
+- 2–4. taşlar aynı bütünleşik çalışma ağacında geliştirildi ve yukarıdaki ortak build/tam test ile doğrulandı; her commit için ayrı checkout/benchmark koşulmadı. İkinci taş App+bağımlı servisler/Core iyileştirmelerini, üçüncü taş güvenlik/ayar testleri ve varsayımları, dördüncü taş ölçüm testi ve bitiş belgelerini kaydeder. İlk taşın e81764e kaydı korunur; push yapılmaz.
+- Son inceleme, settings leaf'te share3'ün yerinde reparse değişimini engellemediğini gösterdi. Gerçek GENERIC_WRITE açma testi kırmızı oldu; ayar lease leaf'i share1'e geri döndü. Atomik File.Move bu korumayla çakıştığından JSON önce bellekte hazırlanıp OPEN_ALWAYS|OPEN_REPARSE_POINT, share0 native handle'ında doğrulandıktan sonra doğrudan yazılır. Hardlink hedefini değiştirmeme testi de kırmızı görüldü; normal dosya ve Links==1 doğrulaması truncate öncesine eklendi. Cache/motor/benchmark yolu değişmedi. Bu geri alınabilir tercih ayar kaydının atomikliğinden vazgeçer; kesintide bozuk JSON varsayılanlarla açılır, SPEC/README bu sınırı açıklar. İnceleyici junction düzeltmesinde başka önemli kusur bulmadı.
+- **Son kaynak doğrulaması:** `dotnet build -c Release` **0 uyarı/0 hata**, `dotnet test --logger 'console;verbosity=detailed'` **46/46 başarılı**, atlanan yok, **2,8645 dakika** (`work/final-v1-build.log`, `work/final-v1-tests.log`). Son 50.000 dosya ölçümü: referans **22,497924 sn**, paralel **3,047099 sn**, **7,3834×**, **16.409 dosya/sn**, aynı **1.000 eşleşme**; ilk Core **559,24 ms**, ilk UI koleksiyon gelişi **939,31 ms**, ilk gerçek layout/raster karesi **1.154,14 ms**, artış **214,83 ms**. Son değişiklikten sonra tüm testler yeniden çalıştı; ardından yalnız belgeler ve commit kayıtları değişti.
