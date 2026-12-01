@@ -14,12 +14,14 @@ internal sealed class SearchPlan
     public SearchPlan(SearchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Roots is null || options.Roots.Count == 0 || options.Roots.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("En az bir klasör gerekir.");
+        if (options.ExplicitFiles is null && (options.Roots is null || options.Roots.Count == 0 || options.Roots.Any(string.IsNullOrWhiteSpace))) throw new ArgumentException("En az bir klasör gerekir.");
+        if (options.ExplicitFiles is { } selection && (selection.Count > 50_000 || selection.Any(p => string.IsNullOrWhiteSpace(p) || !Path.IsPathFullyQualified(p))))
+            throw new ArgumentException("Açık dosya kümesi en çok 50.000 mutlak dosya yolu içermeli.");
         if (options.MaxParallelism is < 1 or > 64 || options.QueueCapacity is < 1 or > 65536) throw new ArgumentOutOfRangeException(nameof(options));
         if (options.RegexTimeout < TimeSpan.FromMilliseconds(1) || options.RegexTimeout > TimeSpan.FromMilliseconds(500)) throw new ArgumentOutOfRangeException(nameof(options), "Regex süresi 1–500 ms olmalı.");
         if (options.MinimumBytes < 0 || options.MaximumBytes < 0 || options.MinimumBytes > options.MaximumBytes || options.ModifiedFromUtc > options.ModifiedToUtc) throw new ArgumentException("Süzgeç aralığı geçersiz.");
         if (options.ExcludedDirectories is null || options.Extensions is null) throw new ArgumentException("Süzgeç listesi null olamaz.");
-        Options = options with { Roots = options.Roots.ToArray(), ExcludedDirectories = options.ExcludedDirectories.ToArray(), Extensions = options.Extensions.ToArray() };
+        Options = options with { Roots = (options.Roots ?? []).ToArray(), ExplicitFiles = options.ExplicitFiles?.ToArray(), ExcludedDirectories = options.ExcludedDirectories.ToArray(), Extensions = options.Extensions.ToArray() };
         name = Wildcard(options.NamePattern ?? "*", options.RegexTimeout);
         excluded = Options.ExcludedDirectories.Select(p => Wildcard(p ?? throw new ArgumentException("Null kalıp."), options.RegexTimeout)).ToArray();
         extensions = Options.Extensions.Select(e => (e ?? throw new ArgumentException("Null uzantı.")).Trim()).Where(e => e.Length > 0)

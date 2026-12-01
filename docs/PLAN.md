@@ -98,7 +98,7 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 
 # DosyaAra v2 kilometre taşları
 
-**Kapsam:** [SPEC-V2.md](SPEC-V2.md). Bu oturumda yalnız v2.1 tamamlanır. v1 Search ve testlerinin davranışı korunur; mevcut kullanıcı ikon tercihi değiştirilmez. NuGet bağımlılığı eklenmez. Bütün yeni test ağaçları ve günlükleri proje içi `work/` altındadır.
+**Kapsam:** [SPEC-V2.md](SPEC-V2.md). İlk teslim v2.1 idi; etkin tam v2 hedefiyle v2.2–v2.4 sürdürülür. v1 Search ve testlerinin davranışı korunur; mevcut kullanıcı ikon tercihi değiştirilmez. NuGet bağımlılığı eklenmez. Bütün yeni test ağaçları ve günlükleri proje içi `work/` altındadır.
 
 ## v2.1 — Sıkıştırılmış Core dizini, oluşturucu ve sorgu
 **Dosyalar:** Core/Index/CompactFileIndex.cs, FileIndexBuilder.cs, BackgroundWork.cs, IndexQuery.cs, IndexQueryParser.cs, IndexSearchEngine.cs; Tests/IndexV2/*; README v2 ilk taş bölümü.
@@ -112,9 +112,12 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - [x] Yapı tahsis/bellek kanıtı (tam yol tutulmaması, kayıt 32 bayt); Release build + v1 dahil tam test, kaynak incelemesi, Türkçe yerel commit; push yok.
 
 ## v2.2 — Kalıcılık, güncellemeler ve arka plan yaşam döngüsü
-- [ ] Sürümlü/doğrulamalı index.bin, atomik tmp+move; v1 ayar dosyasına geriye uyumlu alanlar, bozuk/eski sürüm testleri.
-- [ ] Kök başına no-follow izleme, 500ms toplu olaylar, immutable fark/snapshot; oluştur/sil/yeniden adlandır/taşı2sn tutarlılık ve taşma toparlama.
-- [ ] Oyun sırasında olay işleme de duraklar; açılış/taşma/boşta en erken6saat dışında tam tarama yok; build/test/commit.
+- Uygulama ayrıntısı: immutable 1024 kayıt/65536 char blokları, COW güncellemeler; işçi içinde sayısal hash+çocuk bağlantıları, dosya başına yol/string yok. Root/metadata tekrar taraması aynı düşük öncelikli işçide en fazla CPU/4 toplam tarama işçisiyle çalışır.
+- Önbellek: sürüm/konfigürasyon anahtarı/SHA256, doğrulanmış ham bloklar; no-follow ve parent-handle göreli CreateNew temp + FileRenameInformationEx atomik değiştirme. Mevcut kullanıcı dosyalarına yazılmaz; yalnız uygulamanın index.bin dosyası.
+- Olay kuyruğu en fazla4096, sabit500ms pencere; taşma yalnız ilgili kökü yeniler. Tam tarama başlangıç/taşma/kullanıcının isteği/altı saat+boşta ile sınırlıdır. Temizken tek işçi kernel beklemesindedir. Checkpoint en az60sn arayla,5sn sakinleşme veya5dk sürekli değişimden sonra; tam ekran durumunda yazma da durur.
+- [x] Sürümlü/doğrulamalı index.bin, atomik tmp+move; bozuk/eski sürüm testleri. Ayar JSON alanları UI ile v2.3 içinde bütünleştirilir.
+- [x] Kök başına no-follow izleme, 500ms toplu olaylar, immutable fark/snapshot; oluştur/sil/yeniden adlandır/taşı2sn tutarlılık ve taşma toparlama.
+- [x] Oyun sırasında olay işleme de duraklar; açılış/taşma/boşta en erken6saat dışında tam tarama yok; build/test/commit.
 
 ## v2.3 — Ad modu, içerik köprüsü ve tepsi
 - [ ] Varsayılan Ad/İçerik modu, tek kutu, vurgulu sanal100k+ sonuç, ilk1000 ve tembel kalanlar, sayaç/süre.
@@ -140,3 +143,12 @@ Adlar tek UTF-16 char havuzuna kopyalanır; kayıt başına string/nesne yoktur.
 - **Son kaynakla** `dotnet build -c Release`: **0 uyarı/0 hata** (`work/v2-final-build.log`). Ardından tam `dotnet test --logger 'console;verbosity=detailed'`: **78/78 başarılı**, atlanan yok, **2,6438 dakika** (`work/v2-final-tests.log`).32 yeni test; gerçek referans,32bayt referanssız kayıt/500k kompakt depolama≤90MB, öncelik/background-mode, başlangıç/orta/atlanan girdide tam ekran pause, devam ve iptal, junction/ata/kök, ACL/hata sayacı, regex timeout/semantik ve eşzamanlı aramalar kapsanır.
 - Değişmeyen v1 benchmark:50.000 dosya/803.550.000bayt/1.000 eşleşme; başlangıç paralel2,377915sn, son paralel2,292714sn; son referans7,538885sn, **3,2882×**, ilk Core578,22ms, ilk gerçek WPF layout/raster753,21ms. Veri ve2× eşiği korunur; yük/cache denetlenmediğinden genel hız garantisi değildir.
 - Yalnız v2.1 tamamlandı. Kalıcılık/watcher/ad UI/tepsi ve500k/2M süreç çalışma kümesi/p95/60sn CPU kapıları sonraki taşlarda açıktır. README/SPEC-V2 varsayımları/MANUEL-TEST kapsamı güncellendi. Türkçe yerel commit; push yok.
+
+## v2.2 doğrulama kaydı — 1 Aralık 2026
+
+- Tam v2 hedefiyle kalıcılık/canlı dizin uygulandı; COW bloklar, sayısal lookup, bounded olay kuyruğu, 500ms toplama, oyun kapısı, 6saat/boşta bakım ve kök başına taşma toparlama testlidir. Ruling: ayar JSON alanları UI'deki kullanımlarıyla birlikte v2.3'e taşındı; Core cache konfigürasyon anahtarı alır, uygulama kök/dışlama anahtarını oluşturur.
+- Katman değişimleri eski snapshot'ı değiştirmez; 20k dosyalı bağımsız sorgu/sıralama referansı tekrar geçti. Cache sürüm/bozulma/konfigürasyon değişimi, 20k kayıt roundtrip, eşzamanlı eski/yeni okuyucu, yazarken iptal/temp temizliği, junction ve hardlink hedefini değiştirmeme doğrulandı.
+- İnceleme bulguları oyun açıkken cache yüklemesinin de durması ve sonradan erişilen kökte watcher eksikliğiydi; iki regression kırmızıdan yeşile döndü (work/v2-live-review-red.log, work/v2-live-review-green.log). Son yeniden incelemede önemli bulgu kalmadı. Cache checkpoint'leri en az60sn aralıklı birleştirilir; temizken polling yoktur.
+- İçerik köprüsünün Core hazırlığı da testlidir: ExplicitFiles null/boş/50k sınırı, v1 güvenli okuyucuyla sorgu altkümesi, eksik/dizin/tekrar ve süzgeç davranışı. WPF köprüsü bu kayıtta tamamlanmış sayılmaz.
+- dotnet build -c Release: **0 uyarı/0 hata** (work/v2-stage2-build.log). Ardından tam dotnet test: **93/93 başarılı**, atlanan yok, **9,4063 dakika** (work/v2-stage2-full.log). Bu koşu v2.3 arayüz dosyaları derlenmeden alınmıştır; bu commit'in Core/test kapsamı için kanıttır.
+- Aynı50k/803.550.000bayt/1000eşleşme v1 benchmark'ı referans370,143585sn/paralel6,547404sn,56,5329×; ilk Core489,79ms, gerçek WPF kare577,53ms. 2× kapısı geçti; bu yüklü koşunun mutlak paralel süresi başlangıçtaki2,377915sn'den uzundur. Yük/cache kontrol edilmedi; aynı/daha iyi mutlak performans kanıtı olarak sunulmaz, v2.4'te karşılaştırma açık kalır.

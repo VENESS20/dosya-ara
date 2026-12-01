@@ -94,9 +94,9 @@ Benchmark'ın dosya başına dolgu satır sayısı değiştirilerek toplam ~1 GB
 
 Core/App harici NuGet paketi kullanmaz. Test paketleri Microsoft.NET.Test.Sdk 17.8.0 (MIT), xunit 2.5.3 ve xunit.runner.visualstudio 2.5.3 (Apache-2.0); restore metadata/lisansları doğrulandı. Simge `build/CreateIcon.ps1` ile projeye ait çizimden yeniden üretilebilir.
 
-## v2 — ilk Core kilometre taşı
+## v2 — Core geliştirme durumu
 
-`DosyaAra.Core.Index`, v1 içerik aramasından bağımsız ad dizinini sağlar. WPF ekranı hâlâ v1'dir. Kalıcılık, canlı izleyici, ad ekranı, tepsi ve kısayol sonraki kilometre taşlarındadır; bu teslim uygulamayı henüz tepsi uygulamasına dönüştürmez.
+`DosyaAra.Core.Index`, v1 içerik aramasından bağımsız ad dizinini sağlar. WPF ekranı hâlâ v1'dir. Core kalıcılık ve canlı izleyici tamamlandı. Ad ekranı, tepsi ve kısayol bütünleştirmesi sonraki aşamadadır; Core doğrulaması bunların tamamlandığı anlamına gelmez.
 
 ```csharp
 using DosyaAra.Core.Index;
@@ -112,7 +112,7 @@ if (!result.Succeeded) Console.WriteLine(result.Error);
 foreach (int id in result.Ids.Take(1000)) Console.WriteLine(built.Index.GetPath(id));
 ```
 
-Adlar tek char havuzunda, metadata referans içermeyen 32 baytlık kayıtlarda tutulur; dosya başına tam yol string'i yoktur. Snapshot değişmez; eşzamanlı aramalar paylaşabilir. Yol filtreleri ve sıralama tekrar kullanılan span tamponlarıyla çalışır. Oluşturucu düz `FileSystemEnumerable` metadata kullanır; v1'in ağır içerik okuyucusunu veya lease cache'ini çağırmaz. İşçi sayısı en çok CPU/4 (en az 1), BelowNormal ve Windows background-mode; tam ekran/D3D/sunumda duraklar. İş bitince işçiler kapanır, boşta timer/polling bırakılmaz. Reparse kök/atalar/çocuklar atlanır; düz enumerasyon eşzamanlı saldırgan dosya sistemi değişikliklerine karşı atomik/pinli görüntü sağlamaz.
+Adlar ortak bloklu UTF-16 havuzunda, metadata referans içermeyen 32 baytlık kayıtlarda tutulur; dosya başına tam yol string'i yoktur. Snapshot değişmez; eşzamanlı aramalar paylaşabilir. Yol filtreleri ve sıralama tekrar kullanılan span tamponlarıyla çalışır. Oluşturucu düz `FileSystemEnumerable` metadata kullanır; v1'in ağır içerik okuyucusunu veya lease cache'ini çağırmaz. İşçi sayısı en çok CPU/4 (en az 1), BelowNormal ve Windows background-mode; tam ekran/D3D/sunumda duraklar. İş bitince işçiler kapanır, boşta timer/polling bırakılmaz. Reparse kök/atalar/çocuklar atlanır; düz enumerasyon eşzamanlı saldırgan dosya sistemi değişikliklerine karşı atomik/pinli görüntü sağlamaz.
 
 Sorgular boşlukla AND, `!`, çift tırnak, alt dize, tüm ad için `* ?`, `ext:txt;md`, ikili birimle `size:>10mb`/`size:1kb..5mb`, `dm:bugun`/`dm:son7gun`/ISO tarih aralığı, `dosya:`/`klasor:`, `yol:` ve ad üzerinde timeout'lu `regex:` destekler. Düz/joker sorguda Türkçe I/İ/ı/i eşittir; regex Türkçe i/İ ve I/ı çiftlerini kullanır. Detaylı gramer/sınırlar [SPEC-V2](docs/SPEC-V2.md) varsayımlarındadır. Geçersiz sorgu `TryParse` ile anlamlı hata verir; regex timeout bütün sorguyu hatayla bitirir. Ad/yol/boyut/tarih ve alaka sıralaması vardır.
 
@@ -126,3 +126,7 @@ dotnet test --filter FullyQualifiedName~IndexV2
 1 Aralık 2026 doğrulaması: .NET SDK 8.0.428; değişiklik öncesi v1 **46/46**, son tam `dotnet test` **78/78** (32 yeni test dahil, atlanan yok, 2,6438 dakika). Son `dotnet build -c Release` **0 uyarı/0 hata**. Yerel ham günlükler `work/v2-v1-baseline.log`, `work/v2-final-build.log`, `work/v2-final-tests.log` içindedir (Git dışı).
 
 v1'in değişmemiş 50.000 dosya/803.550.000 bayt benchmark'ı aynı 1.000 eşleşmeyi doğruladı: başlangıç paralel 2,377915sn, son paralel 2,292714sn; son referans 7,538885sn, hızlanma 3,2882× (2× eşiği korunur). Son ilk Core sonucu 578,22ms, gerçek WPF layout/raster karesi 753,21ms. Kaynak/dataset/eşik değişmedi; yük ve disk önbelleği kontrol edilmediğinden bu fark genel bir hızlanma garantisi değildir. v2 büyük dizin/idle CPU hedefleri yukarıda belirtildiği gibi henüz ölçülmemiştir.
+
+v2.2 Core: sürümlü/SHA256 doğrulamalı cache no-follow parent-handle göreli temp+atomik değiştirme ile tutulur. Canlı izleyici 500ms olay gruplarını immutable COW bloklarla yayımlar; kuyruk4096 ile sınırlıdır, taşma ilgili kökü yeniler. Oyun sırasında tarama/olay işleme/yazma durur; kayıtlı sonuçlar açılışta aramaya hazırdır. Checkpoint en az60sn aralıklı,5sn sakinleşme veya5dk sürekli değişimden sonra; ani kapanışta son delta cache'e geçmemiş olabilir, başlangıç taraması toparlar. Yeni ayar/arayıcı bütünleştirmesi henüz tamamlanmış sayılmaz.
+
+v2.2 son doğrulama: Release **0 uyarı/0 hata**, tam test **93/93**,9,4063dakika (work/v2-stage2-build.log ve work/v2-stage2-full.log). V1'in aynı50k dosya benchmark'ı referans370,143585sn/paralel6,547404sn,56,5329× ve aynı1000eşleşme verdi; ilk Core489,79ms/gerçek WPF kare577,53ms.2× kapısı geçer; mutlak paralel süre başlangıçtaki2,377915sn'den uzundur. Yük/cache kontrol edilmediğinden bu kayıt mutlak performans regresyonu olmadığının kanıtı sayılmaz; son karşılaştırma ve v2 büyük dizin/idle ölçümleri açık kalır.

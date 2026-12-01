@@ -3,6 +3,8 @@ namespace DosyaAra.Core.Search;
 public sealed record SearchOptions
 {
     public IReadOnlyList<string> Roots { get; init; } = [];
+    // Null preserves directory search; an explicitly empty selection searches no files.
+    public IReadOnlyList<string>? ExplicitFiles { get; init; }
     public bool IncludeSubdirectories { get; init; } = true;
     public IReadOnlyList<string> ExcludedDirectories { get; init; } = ["node_modules", ".git", "bin", "obj"];
     public string NamePattern { get; init; } = "*";

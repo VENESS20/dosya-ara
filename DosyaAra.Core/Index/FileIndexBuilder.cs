@@ -18,6 +18,10 @@ public sealed class FileIndexBuilder
 {
     public Task<IndexBuildResult> BuildAsync(IndexBuildOptions options, IUserStateProvider? userState = null,
         CancellationToken cancellationToken = default)
+        => Build(options, userState, cancellationToken, false);
+    internal IndexBuildResult BuildInline(IndexBuildOptions options, IUserStateProvider userState, CancellationToken token)
+        => Build(options, userState, token, true).GetAwaiter().GetResult();
+    private Task<IndexBuildResult> Build(IndexBuildOptions options, IUserStateProvider? userState, CancellationToken cancellationToken, bool inline)
     {
         ArgumentNullException.ThrowIfNull(options); ArgumentNullException.ThrowIfNull(options.Roots);
         if (options.MaxWorkers < 1) throw new ArgumentOutOfRangeException(nameof(options.MaxWorkers));
@@ -27,7 +31,7 @@ public sealed class FileIndexBuilder
         string[] excludes = options.ExcludedDirectories.Select(e => e.Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar)).ToArray();
         if (excludes.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Boş dışlama kalıbı.");
         int workers = Math.Min(options.MaxWorkers, Math.Max(1, Environment.ProcessorCount / 4));
-        return new Scan(roots, excludes, workers, options.WorkerStarted, userState ?? new WindowsUserStateProvider(), cancellationToken).Start();
+        return new Scan(roots, excludes, workers, options.WorkerStarted, userState ?? new WindowsUserStateProvider(), cancellationToken).Start(inline);
     }
     private static string LocalRoot(string path)
     {
@@ -50,11 +54,12 @@ public sealed class FileIndexBuilder
         private readonly TaskCompletionSource<IndexBuildResult> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private long errors, reparse;
         private int pending, alive, nextRoot;
-        internal Task<IndexBuildResult> Start()
+        internal Task<IndexBuildResult> Start(bool inline)
         {
             alive = workers;
             ScheduleNextRoot();
-            for (int i = 0; i < workers; i++) new Thread(Run) { IsBackground = true, Name = "DosyaAra dizin" }.Start();
+            for (int i = inline ? 1 : 0; i < workers; i++) new Thread(Run) { IsBackground = true, Name = "DosyaAra dizin" }.Start();
+            if (inline) Run();
             return completion.Task;
         }
         private void ScheduleNextRoot()

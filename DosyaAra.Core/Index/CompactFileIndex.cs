@@ -3,24 +3,42 @@ using System.Runtime.InteropServices;
 namespace DosyaAra.Core.Index;
 
 [Flags]
-public enum IndexEntryFlags { None = 0, Directory = 1, Root = 2 }
+public enum IndexEntryFlags { None = 0, Directory = 1, Root = 2, Deleted = 4 }
 
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct IndexRecord(int Parent, int NameOffset, int NameLength,
     IndexEntryFlags Flags, long Size, long ModifiedUtcTicks);
 
-/// <summary>Immutable records and a single UTF-16 pool. Only root records contain a path.</summary>
+/// <summary>Immutable, compact, copy-on-write blocks. Offsets address a shared virtual UTF-16 pool.</summary>
 public sealed class CompactFileIndex
 {
-    private readonly IndexRecord[] records;
-    private readonly char[] names;
-    internal CompactFileIndex(IndexRecord[] records, char[] names, int count, int chars)
-        => (this.records, this.names, Count, NameCharacterCount) = (records, names, count, chars);
+    internal const int RecordShift = 10, RecordCapacity = 1 << RecordShift;
+    internal const int NameShift = 16, NameCapacity = 1 << NameShift;
+    internal readonly IndexRecord[][] RecordBlocks;
+    internal readonly char[][] NameBlocks;
+    internal readonly int LastNameUsed;
+    internal CompactFileIndex(IndexRecord[][] records, char[][] names, int count, int chars, int lastNameUsed, int searchable, int deleted = 0)
+        => (RecordBlocks, NameBlocks, Count, NameCharacterCount, LastNameUsed, SearchableCount, DeletedCount) = (records, names, count, chars, lastNameUsed, searchable, deleted);
     public int Count { get; }
+    public int SearchableCount { get; }
+    public int DeletedCount { get; }
     public int NameCharacterCount { get; }
-    public long StorageBytes => (long)records.Length * Marshal.SizeOf<IndexRecord>() + (long)names.Length * sizeof(char);
-    public IndexRecord this[int id] => (uint)id < (uint)Count ? records[id] : throw new ArgumentOutOfRangeException(nameof(id));
-    public ReadOnlySpan<char> GetName(int id) { var r = this[id]; return names.AsSpan(r.NameOffset, r.NameLength); }
+    public long StorageBytes => (long)RecordBlocks.Length * RecordCapacity * 32 + (long)NameBlocks.Length * NameCapacity * 2
+        + (RecordBlocks.LongLength + NameBlocks.LongLength) * IntPtr.Size;
+    public long SharedStorageBytes(CompactFileIndex other)
+    {
+        long total = 0;
+        for (int i = 0; i < Math.Min(RecordBlocks.Length, other.RecordBlocks.Length); i++)
+            if (ReferenceEquals(RecordBlocks[i], other.RecordBlocks[i])) total += RecordCapacity * 32;
+        for (int i = 0; i < Math.Min(NameBlocks.Length, other.NameBlocks.Length); i++)
+            if (ReferenceEquals(NameBlocks[i], other.NameBlocks[i])) total += NameCapacity * 2;
+        return total;
+    }
+    public IndexRecord this[int id] => (uint)id < (uint)Count ? RecordBlocks[id >> RecordShift][id & (RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
+    public ReadOnlySpan<char> GetName(int id)
+    {
+        var r = this[id]; return NameBlocks[r.NameOffset >> NameShift].AsSpan(r.NameOffset & (NameCapacity - 1), r.NameLength);
+    }
     public int GetPathLength(int id)
     {
         int length = 0;
@@ -45,50 +63,163 @@ public sealed class CompactFileIndex
     }
     public string GetPath(int id) => string.Create(GetPathLength(id), (Index: this, Id: id),
         static (span, state) => state.Index.CopyPath(state.Id, span));
+
+    internal void WriteData(Stream stream, CancellationToken token = default, IUserStateProvider? userState = null)
+    {
+        using var header = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        header.Write(Count); header.Write(NameCharacterCount); header.Write(NameBlocks.Length); header.Write(LastNameUsed);
+        for (int b = 0; b < RecordBlocks.Length; b++)
+        {
+            BackgroundGate.Wait(userState, token);
+            stream.Write(MemoryMarshal.AsBytes(RecordBlocks[b].AsSpan(0, Math.Min(RecordCapacity, Count - b * RecordCapacity))));
+        }
+        for (int b = 0; b < NameBlocks.Length; b++)
+        {
+            BackgroundGate.Wait(userState, token);
+            stream.Write(MemoryMarshal.AsBytes(NameBlocks[b].AsSpan(0, b == NameBlocks.Length - 1 ? LastNameUsed : NameCapacity)));
+        }
+    }
+    internal static CompactFileIndex ReadData(Stream stream, CancellationToken token = default, IUserStateProvider? userState = null)
+    {
+        using var header = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        int count = header.ReadInt32(), chars = header.ReadInt32(), nameCount = header.ReadInt32(), lastUsed = header.ReadInt32();
+        if (count < 0 || count > 8_000_000 || chars < 0 || nameCount < 0 || nameCount > 4096 || lastUsed < 0 || lastUsed > NameCapacity ||
+            (count == 0 ? chars != 0 || nameCount != 0 || lastUsed != 0 : chars == 0 || nameCount == 0 || lastUsed == 0))
+            throw new InvalidDataException("Dizin boyut başlığı geçersiz.");
+        long bytes = (long)count * 32 + (nameCount == 0 ? 0 : (long)(nameCount - 1) * NameCapacity * 2 + lastUsed * 2L);
+        if (bytes > 512_000_000 || (stream.CanSeek && bytes > stream.Length - stream.Position)) throw new InvalidDataException("Eksik veya aşırı büyük dizin.");
+        var records = new IndexRecord[(count + RecordCapacity - 1) / RecordCapacity][];
+        for (int b = 0; b < records.Length; b++)
+        {
+            BackgroundGate.Wait(userState, token); records[b] = new IndexRecord[RecordCapacity];
+            stream.ReadExactly(MemoryMarshal.AsBytes(records[b].AsSpan(0, Math.Min(RecordCapacity, count - b * RecordCapacity))));
+        }
+        var names = new char[nameCount][];
+        for (int b = 0; b < names.Length; b++)
+        {
+            BackgroundGate.Wait(userState, token); names[b] = new char[NameCapacity];
+            stream.ReadExactly(MemoryMarshal.AsBytes(names[b].AsSpan(0, b == names.Length - 1 ? lastUsed : NameCapacity)));
+        }
+        long actualChars = 0; int searchable = 0, deleted = 0;
+        var index = new CompactFileIndex(records, names, count, chars, lastUsed, 0);
+        for (int id = 0; id < count; id++)
+        {
+            if ((id & 1023) == 0) BackgroundGate.Wait(userState, token);
+            var r = index[id]; int block = r.NameOffset >> NameShift, offset = r.NameOffset & (NameCapacity - 1);
+            bool root = (r.Flags & IndexEntryFlags.Root) != 0;
+            if (r.NameOffset < 0 || block >= nameCount || r.NameLength < 1 || r.NameLength > NameCapacity ||
+                (long)offset + r.NameLength > (block == nameCount - 1 ? lastUsed : NameCapacity) || r.Size < 0 ||
+                r.ModifiedUtcTicks < 0 || r.ModifiedUtcTicks > DateTime.MaxValue.Ticks ||
+                (r.Flags & ~(IndexEntryFlags.Directory | IndexEntryFlags.Root | IndexEntryFlags.Deleted)) != 0 ||
+                (root ? r.Parent != -1 || (r.Flags & IndexEntryFlags.Directory) == 0 : r.Parent < 0 || r.Parent >= id || (index[r.Parent].Flags & IndexEntryFlags.Directory) == 0))
+                throw new InvalidDataException("Dizin kaydı geçersiz.");
+            var name = index.GetName(id);
+            if (name.Contains('\0') || (root ? !Path.IsPathFullyQualified(name) || name.StartsWith(@"\\") : name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual("..")))
+                throw new InvalidDataException("Dizin adı geçersiz.");
+            actualChars += r.NameLength;
+            if ((r.Flags & IndexEntryFlags.Deleted) != 0) deleted++;
+            if ((r.Flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) searchable++;
+        }
+        if (actualChars != chars) throw new InvalidDataException("Ad havuzu sayacı geçersiz.");
+        return new(records, names, count, chars, lastUsed, searchable, deleted);
+    }
 }
 
-/// <summary>Append-only staging; ownership of its arrays transfers once, without a second index-sized copy.</summary>
+/// <summary>Append or edit staging. Unchanged blocks stay shared with immutable readers.</summary>
 public sealed class IndexSnapshotBuilder
 {
-    private IndexRecord[] records = new IndexRecord[256];
-    private char[] names = new char[4096];
-    private int count, chars;
+    private readonly List<IndexRecord[]> records;
+    private readonly List<char[]> names;
+    private readonly HashSet<int> ownedRecords = new(), ownedNames = new();
+    private int count, chars, lastNameUsed, searchable, deleted;
     private bool sealedSnapshot;
     private readonly object gate = new();
+    public IndexSnapshotBuilder() { records = new(); names = new(); }
+    public IndexSnapshotBuilder(CompactFileIndex basis)
+    {
+        ArgumentNullException.ThrowIfNull(basis);
+        records = new(basis.RecordBlocks); names = new(basis.NameBlocks);
+        (count, chars, lastNameUsed, searchable) = (basis.Count, basis.NameCharacterCount, basis.LastNameUsed, basis.SearchableCount);
+        deleted = basis.DeletedCount;
+    }
+    internal int Count => count;
+    internal IndexRecord Record(int id) => (uint)id < (uint)count ? records[id >> CompactFileIndex.RecordShift][id & (CompactFileIndex.RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
+    internal ReadOnlySpan<char> Name(int id) { var r = Record(id); return names[r.NameOffset >> CompactFileIndex.NameShift].AsSpan(r.NameOffset & (CompactFileIndex.NameCapacity - 1), r.NameLength); }
     public int AddRoot(string path, DateTime modifiedUtc = default)
-        => Add(-1, Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), 0, modifiedUtc,
-            IndexEntryFlags.Directory | IndexEntryFlags.Root);
+        => Add(-1, Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), 0, modifiedUtc, IndexEntryFlags.Directory | IndexEntryFlags.Root);
     public int Add(int parent, ReadOnlySpan<char> name, long size, DateTime modifiedUtc, IndexEntryFlags flags = IndexEntryFlags.None)
     {
         lock (gate)
         {
-            if (sealedSnapshot) throw new InvalidOperationException("Anlık görüntü kapatıldı.");
-            if (name.IsEmpty || size < 0) throw new ArgumentException("Ad/boyut geçersiz.");
+            CheckOpen();
+            if (name.IsEmpty || name.Length > CompactFileIndex.NameCapacity || size < 0) throw new ArgumentException("Ad/boyut geçersiz.");
             bool root = (flags & IndexEntryFlags.Root) != 0;
-            if (root ? parent != -1 || (flags & IndexEntryFlags.Directory) == 0 :
-                (uint)parent >= (uint)count || (records[parent].Flags & IndexEntryFlags.Directory) == 0 ||
-                name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual(".."))
-                throw new ArgumentException("Geçersiz üst dizin veya girdi adı.");
-            if (count == records.Length) Array.Resize(ref records, checked(records.Length + records.Length / 2));
-            int needed = checked(chars + name.Length);
-            if (needed > names.Length) Array.Resize(ref names, Math.Max(needed, checked(names.Length + names.Length / 2)));
-            name.CopyTo(names.AsSpan(chars));
-            records[count] = new(parent, chars, name.Length, flags, size, modifiedUtc.ToUniversalTime().Ticks);
-            chars = needed;
-            return count++;
+            if (root ? parent != -1 || (flags & IndexEntryFlags.Directory) == 0 : (uint)parent >= (uint)count ||
+                (Record(parent).Flags & (IndexEntryFlags.Directory | IndexEntryFlags.Deleted)) != IndexEntryFlags.Directory ||
+                name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual("..")) throw new ArgumentException("Geçersiz üst dizin veya girdi adı.");
+            if (names.Count == 0 || lastNameUsed + name.Length > CompactFileIndex.NameCapacity)
+            {
+                names.Add(new char[CompactFileIndex.NameCapacity]); ownedNames.Add(names.Count - 1); lastNameUsed = 0;
+            }
+            int nb = names.Count - 1;
+            if (ownedNames.Add(nb)) names[nb] = (char[])names[nb].Clone();
+            int offset = checked((nb << CompactFileIndex.NameShift) + lastNameUsed);
+            name.CopyTo(names[nb].AsSpan(lastNameUsed)); lastNameUsed += name.Length; chars = checked(chars + name.Length);
+            int id = count++;
+            int rb = id >> CompactFileIndex.RecordShift;
+            if (rb == records.Count) { records.Add(new IndexRecord[CompactFileIndex.RecordCapacity]); ownedRecords.Add(rb); }
+            Write(id, new(parent, offset, name.Length, flags, size, modifiedUtc.ToUniversalTime().Ticks));
+            if ((flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) searchable++;
+            if ((flags & IndexEntryFlags.Deleted) != 0) deleted++;
+            return id;
         }
     }
-    internal string GetPath(int id)
+    public void Update(int id, long size, DateTime modifiedUtc)
     {
-        lock (gate) return new CompactFileIndex(records, names, count, chars).GetPath(id);
+        lock (gate) { CheckOpen(); if (size < 0) throw new ArgumentOutOfRangeException(nameof(size)); Write(id, Record(id) with { Size = size, ModifiedUtcTicks = modifiedUtc.ToUniversalTime().Ticks }); }
     }
-    public CompactFileIndex Build()
+    public void Delete(int id)
     {
         lock (gate)
         {
-            if (sealedSnapshot) throw new InvalidOperationException("Anlık görüntü kapatıldı.");
-            sealedSnapshot = true;
-            return new(records, names, count, chars);
+            CheckOpen(); var r = Record(id);
+            if ((r.Flags & IndexEntryFlags.Deleted) != 0) return;
+            if ((r.Flags & IndexEntryFlags.Root) == 0) searchable--;
+            deleted++;
+            Write(id, r with { Flags = r.Flags | IndexEntryFlags.Deleted });
         }
+    }
+    private void Write(int id, IndexRecord value)
+    {
+        int block = id >> CompactFileIndex.RecordShift;
+        if (ownedRecords.Add(block)) records[block] = (IndexRecord[])records[block].Clone();
+        records[block][id & (CompactFileIndex.RecordCapacity - 1)] = value;
+    }
+    private void CheckOpen() { if (sealedSnapshot) throw new InvalidOperationException("Anlık görüntü kapatıldı."); }
+    internal string GetPath(int id)
+    {
+        lock (gate)
+        {
+            int length = 0;
+            for (int node = id; node >= 0; node = Record(node).Parent)
+            {
+                length += Name(node).Length; int parent = Record(node).Parent;
+                if (parent >= 0 && !Path.EndsInDirectorySeparator(Name(parent))) length++;
+            }
+            return string.Create(length, (Builder: this, Id: id), static (span, state) =>
+            {
+                int end = span.Length;
+                for (int node = state.Id; node >= 0; node = state.Builder.Record(node).Parent)
+                {
+                    var name = state.Builder.Name(node); end -= name.Length; name.CopyTo(span[end..]);
+                    int parent = state.Builder.Record(node).Parent;
+                    if (parent >= 0 && !Path.EndsInDirectorySeparator(state.Builder.Name(parent))) span[--end] = Path.DirectorySeparatorChar;
+                }
+            });
+        }
+    }
+    public CompactFileIndex Build()
+    {
+        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted); }
     }
 }

@@ -40,6 +40,23 @@ public sealed class SearchEngine(ISearchFileSystem fileSystem)
             var pending = new Stack<SearchEntry>();
             try
             {
+                if (plan.Options.ExplicitFiles is { } selection)
+                {
+                    foreach (string path in selection)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        SearchEntry? entry = null;
+                        try
+                        {
+                            entry = reader.GetEntry(path, token);
+                            if (entry.IsLink) continue;
+                            if (entry.IsDirectory) { Issue(path, new IOException("Seçim bir dosya olmalı.")); continue; }
+                        }
+                        catch (Exception ex) when (IsFileSystemError(ex)) { Issue(path, ex); }
+                        if (entry is not null && seenFiles.Add(entry.FullPath)) await queue.Writer.WriteAsync(entry, token).ConfigureAwait(false);
+                    }
+                    return; // never enumerate roots or widen an empty explicit selection
+                }
                 foreach (var root in plan.Options.Roots)
                 {
                     token.ThrowIfCancellationRequested();

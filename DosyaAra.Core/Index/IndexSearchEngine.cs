@@ -22,7 +22,7 @@ public sealed class IndexSearchEngine
             for (int id = 0; id < index.Count; id++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if ((index[id].Flags & IndexEntryFlags.Root) != 0) continue;
+                if ((index[id].Flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) != 0) continue;
                 bool match = true;
                 foreach (var term in query.Terms)
                 {
