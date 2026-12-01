@@ -93,3 +93,36 @@ Benchmark'ın dosya başına dolgu satır sayısı değiştirilerek toplam ~1 GB
 ## Lisanslar
 
 Core/App harici NuGet paketi kullanmaz. Test paketleri Microsoft.NET.Test.Sdk 17.8.0 (MIT), xunit 2.5.3 ve xunit.runner.visualstudio 2.5.3 (Apache-2.0); restore metadata/lisansları doğrulandı. Simge `build/CreateIcon.ps1` ile projeye ait çizimden yeniden üretilebilir.
+
+## v2 — ilk Core kilometre taşı
+
+`DosyaAra.Core.Index`, v1 içerik aramasından bağımsız ad dizinini sağlar. WPF ekranı hâlâ v1'dir. Kalıcılık, canlı izleyici, ad ekranı, tepsi ve kısayol sonraki kilometre taşlarındadır; bu teslim uygulamayı henüz tepsi uygulamasına dönüştürmez.
+
+```csharp
+using DosyaAra.Core.Index;
+
+var built = await new FileIndexBuilder().BuildAsync(new IndexBuildOptions
+{
+    Roots = new[] { @"C:\ornek" }
+}, cancellationToken: token);
+var query = IndexQueryParser.Parse("rapor ext:txt;md !taslak size:1kb..5mb");
+var result = new IndexSearchEngine().Search(built.Index, query, IndexSort.Name,
+    cancellationToken: token);
+if (!result.Succeeded) Console.WriteLine(result.Error);
+foreach (int id in result.Ids.Take(1000)) Console.WriteLine(built.Index.GetPath(id));
+```
+
+Adlar tek char havuzunda, metadata referans içermeyen 32 baytlık kayıtlarda tutulur; dosya başına tam yol string'i yoktur. Snapshot değişmez; eşzamanlı aramalar paylaşabilir. Yol filtreleri ve sıralama tekrar kullanılan span tamponlarıyla çalışır. Oluşturucu düz `FileSystemEnumerable` metadata kullanır; v1'in ağır içerik okuyucusunu veya lease cache'ini çağırmaz. İşçi sayısı en çok CPU/4 (en az 1), BelowNormal ve Windows background-mode; tam ekran/D3D/sunumda duraklar. İş bitince işçiler kapanır, boşta timer/polling bırakılmaz. Reparse kök/atalar/çocuklar atlanır; düz enumerasyon eşzamanlı saldırgan dosya sistemi değişikliklerine karşı atomik/pinli görüntü sağlamaz.
+
+Sorgular boşlukla AND, `!`, çift tırnak, alt dize, tüm ad için `* ?`, `ext:txt;md`, ikili birimle `size:>10mb`/`size:1kb..5mb`, `dm:bugun`/`dm:son7gun`/ISO tarih aralığı, `dosya:`/`klasor:`, `yol:` ve ad üzerinde timeout'lu `regex:` destekler. Düz/joker sorguda Türkçe I/İ/ı/i eşittir; regex Türkçe i/İ ve I/ı çiftlerini kullanır. Detaylı gramer/sınırlar [SPEC-V2](docs/SPEC-V2.md) varsayımlarındadır. Geçersiz sorgu `TryParse` ile anlamlı hata verir; regex timeout bütün sorguyu hatayla bitirir. Ad/yol/boyut/tarih ve alaka sıralaması vardır.
+
+Yeni doğruluk testleri `work/` altında 20.000 gerçek dosya ve alt klasörlerde ayrı tek iş parçacıklı `EnumerateFileSystemEntries` + basit eşleştirme referansı kullanır; tüm DSL operatörlerini ve artan/azalan sıralamayı karşılaştırır. Türkçe I, kötü sorgu, gerçek katastrofik regex, timezone/gün sınırı, concurrent arama, iptal, junction, işçi önceliği ve oyun sırasında duraklama/devam test edilir. 500k sentetik kayıtta kapasite dahil kompakt dizi depolaması≤90MB kontrol edilir; bu süreç çalışma kümesi ölçümü değildir. 2M bellek/latency, ikili yükleme ve 60 sn idle CPU ölçümleri sonraki taşlarda açık kalır.
+
+```powershell
+. ./build-env.ps1
+dotnet test --filter FullyQualifiedName~IndexV2
+```
+
+1 Aralık 2026 doğrulaması: .NET SDK 8.0.428; değişiklik öncesi v1 **46/46**, son tam `dotnet test` **78/78** (32 yeni test dahil, atlanan yok, 2,6438 dakika). Son `dotnet build -c Release` **0 uyarı/0 hata**. Yerel ham günlükler `work/v2-v1-baseline.log`, `work/v2-final-build.log`, `work/v2-final-tests.log` içindedir (Git dışı).
+
+v1'in değişmemiş 50.000 dosya/803.550.000 bayt benchmark'ı aynı 1.000 eşleşmeyi doğruladı: başlangıç paralel 2,377915sn, son paralel 2,292714sn; son referans 7,538885sn, hızlanma 3,2882× (2× eşiği korunur). Son ilk Core sonucu 578,22ms, gerçek WPF layout/raster karesi 753,21ms. Kaynak/dataset/eşik değişmedi; yük ve disk önbelleği kontrol edilmediğinden bu fark genel bir hızlanma garantisi değildir. v2 büyük dizin/idle CPU hedefleri yukarıda belirtildiği gibi henüz ölçülmemiştir.

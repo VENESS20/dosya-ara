@@ -35,3 +35,14 @@ Yalnız kendi oluşturduğunuz deneme klasörlerini kullanın; kullanıcı belge
 ## Otomatik kanıtın sınırı
 
 Core doğruluk, 5.000 gerçek dosyalı bağımsız referans, regex timeout, iptal ve bağlantı güvenliği testlidir. STA testleri gerçek MainWindow şablonlarını ve 20.000 sonuçta sanallaştırmayı doğrular. 50.000 dosya benchmark'ı ilk dosya callback'ini ve ayrı UI aramasında gerçek layout/bitmap kare süresini ölçer. Bunlar tüm DPI/tema/etkileşim maddelerinin elle yapıldığı anlamına gelmez. Görsel kayıt yalnız proje içinde üretilen örnek verilerle yapılmıştır.
+
+## v2 ilk Core taşı ve sonraki manuel kontroller
+
+v2.1 yalnız `DosyaAra.Core.Index` ekler; mevcut WPF ekranında yeni ad modu/tepsi henüz yoktur. Yeni metadata/sorgu doğruluğu, düşük öncelik ve sahte tam ekran duraklama kontrolleri otomatik testlerdedir. Aşağıdakiler v2.3–v2.4 için açık kalır:
+
+- [ ] Gerçek tam ekran oyun/D3D/sunum açınca tarama ve watcher işleme durur; çıkınca devam eder, global kısayol çalışır.
+- [ ] Gizli pencerede UI timer/animasyon yok; 60 saniye boşta CPU ve çalışma kümesi ölçülür.
+- [ ] Tepsiye kapanma, tek örnek, kısayol çakışması ve yeniden açılma; Windows başlangıcı varsayılan kapalı.
+- [ ] Ad sonuçlarında sanallaştırma, kabuk eylemleri ve seçili sonuçlarda içerik araması.
+
+Bu kullanıcı etkileşimleri ilk Core taşında elle doğrulanmış sayılmaz.

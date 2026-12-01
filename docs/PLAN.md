@@ -95,3 +95,48 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - 2–4. taşlar aynı bütünleşik çalışma ağacında geliştirildi ve yukarıdaki ortak build/tam test ile doğrulandı; her commit için ayrı checkout/benchmark koşulmadı. İkinci taş App+bağımlı servisler/Core iyileştirmelerini, üçüncü taş güvenlik/ayar testleri ve varsayımları, dördüncü taş ölçüm testi ve bitiş belgelerini kaydeder. İlk taşın e81764e kaydı korunur; push yapılmaz.
 - Son inceleme, settings leaf'te share3'ün yerinde reparse değişimini engellemediğini gösterdi. Gerçek GENERIC_WRITE açma testi kırmızı oldu; ayar lease leaf'i share1'e geri döndü. Atomik File.Move bu korumayla çakıştığından JSON önce bellekte hazırlanıp OPEN_ALWAYS|OPEN_REPARSE_POINT, share0 native handle'ında doğrulandıktan sonra doğrudan yazılır. Hardlink hedefini değiştirmeme testi de kırmızı görüldü; normal dosya ve Links==1 doğrulaması truncate öncesine eklendi. Cache/motor/benchmark yolu değişmedi. Bu geri alınabilir tercih ayar kaydının atomikliğinden vazgeçer; kesintide bozuk JSON varsayılanlarla açılır, SPEC/README bu sınırı açıklar. İnceleyici junction düzeltmesinde başka önemli kusur bulmadı.
 - **Son kaynak doğrulaması:** `dotnet build -c Release` **0 uyarı/0 hata**, `dotnet test --logger 'console;verbosity=detailed'` **46/46 başarılı**, atlanan yok, **2,8645 dakika** (`work/final-v1-build.log`, `work/final-v1-tests.log`). Son 50.000 dosya ölçümü: referans **22,497924 sn**, paralel **3,047099 sn**, **7,3834×**, **16.409 dosya/sn**, aynı **1.000 eşleşme**; ilk Core **559,24 ms**, ilk UI koleksiyon gelişi **939,31 ms**, ilk gerçek layout/raster karesi **1.154,14 ms**, artış **214,83 ms**. Son değişiklikten sonra tüm testler yeniden çalıştı; ardından yalnız belgeler ve commit kayıtları değişti.
+
+# DosyaAra v2 kilometre taşları
+
+**Kapsam:** [SPEC-V2.md](SPEC-V2.md). Bu oturumda yalnız v2.1 tamamlanır. v1 Search ve testlerinin davranışı korunur; mevcut kullanıcı ikon tercihi değiştirilmez. NuGet bağımlılığı eklenmez. Bütün yeni test ağaçları ve günlükleri proje içi `work/` altındadır.
+
+## v2.1 — Sıkıştırılmış Core dizini, oluşturucu ve sorgu
+**Dosyalar:** Core/Index/CompactFileIndex.cs, FileIndexBuilder.cs, BackgroundWork.cs, IndexQuery.cs, IndexQueryParser.cs, IndexSearchEngine.cs; Tests/IndexV2/*; README v2 ilk taş bölümü.
+**Arayüzler:** CompactFileIndex (tek char havuzu + 32 baytlık kayıtlar; parent/name-offset/length/size/UTC-ticks/flags), GetName(id) span, GetPath(id) talepte string. FileIndexBuilder.BuildAsync(IndexBuildOptions, IUserStateProvider?, CancellationToken) → IndexBuildResult. IndexQueryParser.TryParse/Parse; IndexSearchEngine.Search(snapshot, query, sort, descending, token) → IndexSearchResult (yalnız ID dizisi/hata).
+- [x] Her iki şartnameyi tam oku, SDK kontrolü ve değişiklikten önce v1 tam test: 46/46 yeşil (`work/v2-v1-baseline.log`).
+- [x] Önce kompakt model/sorgu API iskeleti ve kırmızı testler; parent zinciri/yol, immutable snapshot, Unicode ve tam yol saklamama.
+- [x] FileSystemEnumerable ile doğrudan metadata taraması; reparse kök/ata/çocuk, ağ ve dışlamalar; erişim/silinme sayacı. v1 WindowsSearchFileSystem/lease kullanılmaz.
+- [x] Ayrı BelowNormal + Windows background-mode işçileri, en fazla max(1,CPU/4); fake kullanıcı durumu ile tam ekran durakla/devam/iptal. Boşta işçi/timer bırakma.
+- [x] AND, !, tırnak, alt dize/joker, ext/size/dm, dosya/klasor/yol, timeout'lu regex; anlamlı hatalar ve tüm sıralamalar.
+- [x] work altında en az 20.000 gerçek girdide bağımsız EnumerateFileSystemEntries referansı; bütün sorgu/operatörler, Türkçe I, sınırlar, bozuk sorgu, timeout ve iptal.
+- [x] Yapı tahsis/bellek kanıtı (tam yol tutulmaması, kayıt 32 bayt); Release build + v1 dahil tam test, kaynak incelemesi, Türkçe yerel commit; push yok.
+
+## v2.2 — Kalıcılık, güncellemeler ve arka plan yaşam döngüsü
+- [ ] Sürümlü/doğrulamalı index.bin, atomik tmp+move; v1 ayar dosyasına geriye uyumlu alanlar, bozuk/eski sürüm testleri.
+- [ ] Kök başına no-follow izleme, 500ms toplu olaylar, immutable fark/snapshot; oluştur/sil/yeniden adlandır/taşı2sn tutarlılık ve taşma toparlama.
+- [ ] Oyun sırasında olay işleme de duraklar; açılış/taşma/boşta en erken6saat dışında tam tarama yok; build/test/commit.
+
+## v2.3 — Ad modu, içerik köprüsü ve tepsi
+- [ ] Varsayılan Ad/İçerik modu, tek kutu, vurgulu sanal100k+ sonuç, ilk1000 ve tembel kalanlar, sayaç/süre.
+- [ ] Açık dosya kümesi desteğini v1 Search'e geriye uyumlu genişlet; seçili/tüm en fazla50k sonuçta içerik eşleşmesi altküme testi.
+- [ ] Shell eylemleri/kopyalama/sürükleme v1 güvenliğiyle; tepsi/tek örnek/ayarlanabilir Ctrl+Alt+Space/HKCU Run varsayılan kapalı.
+- [ ] Gizliyken UI timer/animasyon ve gereksiz transparency/shadow yok; v1 regresyon + UI/lifecycle testleri, build/test/commit.
+
+## v2.4 — Ölçümler ve tam v2 bitişi
+- [ ] 500k/2M sentetik metadata: dizinleme, yükleme500k<1sn, bellek≤90/300MB; sorgu p95<30/120ms, üç terim/joker/regex ve gerçek disk tarama süresi.
+- [ ] Boşta60sn CPU ortalaması<%0,5; native öncelik ve fake tam ekran yaşam döngüsü; v1 50k içerik benchmark regresyonu yok.
+- [ ] README ve MANUEL-TEST v2, tüm ölçütlerin son denetimi, Release build + tam test, Türkçe commit; push yok.
+
+## v2.1 tasarım kararları
+Adlar tek UTF-16 char havuzuna kopyalanır; kayıt başına string/nesne yoktur. Root prefix yalnız root kaydında bulunur, dosya yolları parent zincirinden yazılır. Geçici çalışma kuyruğu yalnız dizin ID'leri taşır. Native enum doğrudan span'ı havuza kopyalar; FileInfo/DirectoryInfo veya dosya başına tam yol üretilmez. Sorgular immutable snapshot üstünde kilitsiz okur; yol yalnız yol filtresi/sıralaması ya da çağıran istediğinde scratch buffer/string olarak üretilir. UI/kalıcılık/izleyici bu taşta başlatılmaz.
+
+## v2.1 doğrulama ve bitiş kaydı — 1 Aralık 2026
+
+- SDK8.0.428 mevcut. Her iki şartname tam okundu; kaynak değişmeden `dotnet test` v1 **46/46** geçti (`work/v2-v1-baseline.log`,2,0561dakika). Yeni kod yalnız Core/Index ve Tests/IndexV2 altındadır; v1 Search/okuyucu/test kaynakları değiştirilmedi. Kullanıcının App csproj ikon değişikliği korunup commit dışında bırakıldı.
+- İlk contract koşusu eksik parser API'sinde derleme hatasıyla kırmızı görüldü (`work/v2-contract-red.log`); model/parser sonrası5 test geçti. Bağımsız gerçek fixture20.000 dosya ve alt dizinlerdir; tüm DSL operatörleri ve dört metadata sıralamasının iki yönü ayrı EnumerateFileSystemEntries + basit referansla eşleşti. Tarih sıralamasındaki ilk fark NTFS'nin yeni dizin metadata okumalarından çıktı; fixture tarihleri açıkça sabitlenip her kaydın UTC ticks'i de referansla karşılaştırıldı.
+- Bağımsız inceleme üç önemli kusuru buldu: literal dışlamanın alt dize sayılması, MoveNext içindeki atlanan girdilerde pause/cancel eksikliği ve regex kaynak normalizasyonunun aralık/kaçış semantiğini değiştirmesi. Üç ayrı regression **3/3 kırmızı**, düzeltmeler **4/4 yeşil** oldu (`work/v2-review-red.log`, `work/v2-review-green.log`). Regex artık deseni değiştirmeden sabit Türkçe kültürünün i/İ ve I/ı çiftlerini kullanır; çağıranın kültürü finally ile korunur.
+- Ek incelemede açık seçilen iç kökün üst dışlaması/erişim hatasıyla kaybolması düzeltildi: ayrı regression kırmızı, hariç tutulan alt kök ve ACL-engelli üst dizin testleri yeşil (`work/v2-nested-red.log`, `work/v2-nested-green.log`). Ziyaret takibi yalnız seçilen köklerde tutulur; tüm dizin yolları için set kurulmaz. Son sınırlı yeniden incelemede açık önemli kusur bulunmadı.
+- İlk77 testlik tam koşuda76 geçti; yalnız yeni ACL fixture temizliği başarısızdı, v1 benchmark'ı geçti. Testin unmodified ACL nesnesini geri yazmasının etkisiz olması giderildi; yalnız kendine ait deny kuralı kaldırılarak kirli ACL geri yazılır. Kalan kendi boş fixture'ı doğrulanmış iki boş dizin silme işlemiyle temizlendi. Son koşuda bütün fixture'lar kendi proje içi verisini temizledi.
+- **Son kaynakla** `dotnet build -c Release`: **0 uyarı/0 hata** (`work/v2-final-build.log`). Ardından tam `dotnet test --logger 'console;verbosity=detailed'`: **78/78 başarılı**, atlanan yok, **2,6438 dakika** (`work/v2-final-tests.log`).32 yeni test; gerçek referans,32bayt referanssız kayıt/500k kompakt depolama≤90MB, öncelik/background-mode, başlangıç/orta/atlanan girdide tam ekran pause, devam ve iptal, junction/ata/kök, ACL/hata sayacı, regex timeout/semantik ve eşzamanlı aramalar kapsanır.
+- Değişmeyen v1 benchmark:50.000 dosya/803.550.000bayt/1.000 eşleşme; başlangıç paralel2,377915sn, son paralel2,292714sn; son referans7,538885sn, **3,2882×**, ilk Core578,22ms, ilk gerçek WPF layout/raster753,21ms. Veri ve2× eşiği korunur; yük/cache denetlenmediğinden genel hız garantisi değildir.
+- Yalnız v2.1 tamamlandı. Kalıcılık/watcher/ad UI/tepsi ve500k/2M süreç çalışma kümesi/p95/60sn CPU kapıları sonraki taşlarda açıktır. README/SPEC-V2 varsayımları/MANUEL-TEST kapsamı güncellendi. Türkçe yerel commit; push yok.
