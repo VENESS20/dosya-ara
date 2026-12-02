@@ -96,7 +96,11 @@ Core/App harici NuGet paketi kullanmaz. Test paketleri Microsoft.NET.Test.Sdk 17
 
 ## v2 — Core geliştirme durumu
 
-`DosyaAra.Core.Index`, v1 içerik aramasından bağımsız ad dizinini sağlar. WPF ekranı hâlâ v1'dir. Core kalıcılık ve canlı izleyici tamamlandı. Ad ekranı, tepsi ve kısayol bütünleştirmesi sonraki aşamadadır; Core doğrulaması bunların tamamlandığı anlamına gelmez.
+`DosyaAra.Core.Index`, v1 içerik aramasından bağımsız ad dizinini sağlar. WPF ekranında **Ad (anlık)** ve **İçerik** modları vardır; açılış varsayılanı Ad'dır. Dizin ve tepsi ayarlarından yerel kökler, dışlamalar, kısayol ve açılış modu seçilir. İlk tarama arka planda yapılır; sonraki açılışlarda kayıtlı dizin hemen kullanılabilir.
+
+Ad sonuçları sanallaştırılır; ilk1000 satır hazırlanır, kalanı sınırlı satır önbelleğiyle talep edilir. Seçilenlerin içinde ara / Tüm bulunanların içinde ara dosya kümesini İçerik moduna aktarır (en fazla50.000 dosya, aşımda açıklama; sessiz kırpma yok). Kapsamı temizle eski kök taramasına döner. Geçici dosya kümesi kalıcı geçmişe yazılmaz. Enter açar, Ctrl+Enter Gezgin'de gösterir, Ctrl+C yolu kopyalar; sağ tık ve kopyalama amaçlı sürükle-bırak da vardır. Shell güvenliği v1 ile aynıdır.
+
+Pencere kapatılınca tepside kalır; tepsi Aç / Yeniden dizinle / Çıkış sunar. Ctrl+Alt+Space gösterir/gizler; ayarlanabilir ve çakışma uyarısı vardır. İkinci örnek mevcut pencereyi etkinleştirir. Windows ile başlat varsayılan kapalıdır; yalnız ayarlarda açıkça uygulanınca kendi HKCU Run kaydı yazılır. `--tray` gizli başlar, `--quit` aynı kullanıcıya ait çalışan örneğe normal çıkış sinyali gönderir. Gizlenirken ön plan aramaları iptal edilir, satırlar ve render aboneliği bırakılır; sorgu metni korunur.
 
 ```csharp
 using DosyaAra.Core.Index;

@@ -120,15 +120,22 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - [x] Oyun sırasında olay işleme de duraklar; açılış/taşma/boşta en erken6saat dışında tam tarama yok; build/test/commit.
 
 ## v2.3 — Ad modu, içerik köprüsü ve tepsi
-- [ ] Varsayılan Ad/İçerik modu, tek kutu, vurgulu sanal100k+ sonuç, ilk1000 ve tembel kalanlar, sayaç/süre.
-- [ ] Açık dosya kümesi desteğini v1 Search'e geriye uyumlu genişlet; seçili/tüm en fazla50k sonuçta içerik eşleşmesi altküme testi.
-- [ ] Shell eylemleri/kopyalama/sürükleme v1 güvenliğiyle; tepsi/tek örnek/ayarlanabilir Ctrl+Alt+Space/HKCU Run varsayılan kapalı.
-- [ ] Gizliyken UI timer/animasyon ve gereksiz transparency/shadow yok; v1 regresyon + UI/lifecycle testleri, build/test/commit.
+- [x] Varsayılan Ad/İçerik modu, tek kutu, vurgulu sanal100k+ sonuç, ilk1000 ve tembel kalanlar, sayaç/süre.
+- [x] Açık dosya kümesi desteğini v1 Search'e geriye uyumlu genişlet; seçili/tüm en fazla50k sonuçta içerik eşleşmesi altküme testi.
+- [x] Shell eylemleri/kopyalama/sürükleme v1 güvenliğiyle; tepsi/tek örnek/ayarlanabilir Ctrl+Alt+Space/HKCU Run varsayılan kapalı.
+- [x] Gizliyken UI timer/animasyon ve gereksiz transparency/shadow yok; v1 regresyon + UI/lifecycle testleri, build/test/commit.
 
 ## v2.4 — Ölçümler ve tam v2 bitişi
 - [ ] 500k/2M sentetik metadata: dizinleme, yükleme500k<1sn, bellek≤90/300MB; sorgu p95<30/120ms, üç terim/joker/regex ve gerçek disk tarama süresi.
 - [ ] Boşta60sn CPU ortalaması<%0,5; native öncelik ve fake tam ekran yaşam döngüsü; v1 50k içerik benchmark regresyonu yok.
 - [ ] README ve MANUEL-TEST v2, tüm ölçütlerin son denetimi, Release build + tam test, Türkçe commit; push yok.
+
+## v2.3 doğrulama kaydı
+
+- Ad/İçerik anahtarı, sanal sonuçlar, içerik kümesi, ayarlar ve tepsi bütünleşti. Eski MainWindow kurucusu v1 testlerinin İçerik davranışını korur. Gizliyken ön plan işi iptal edilir, render aboneliği ve satırlar bırakılır; başlangıç kaydı yalnız açık ayar uygulamasında yazılır.
+- Release build0uyarı/0hata (`work/v2-stage3-build.log`), v1 dahil tam Release test **144/144**,13,3723dakika (`work/v2-stage3-release-full.log`). Aynı50k/803.550.000bayt v1 ölçümü referans577,962070sn,paralel15,252336sn,37,8933×,aynı1000eşleşme; ilk Core542,36ms,UIkare643,23ms. Bu yüklü koşu mutlak regresyon yokluğunu kanıtlamaz; eşleştirilmiş karşılaştırma v2.4'te açık.
+- STA testlerinde100k sonuçta sanallaştırma/sınırlı satır önbelleği,inputheartbeat,eski sonucu bastırma,gizlenince iptal,içerik köprüsü ve fake kabuk eylemleri geçti. Bitmap incelemesinde saydam ad paneli zemini açık palete sabitlendi; güncel IndexV2 odaklı koşu99/99 geçti.
+- Gerçek gizli Release uygulaması80proje içi dosya ile60,0528701sn bekledi:15,625ms CPU,tek çekirdeğe göre%0,0260187; pencere görünmedi,kendi--quit komutuyla exit0. Ham kayıt `work/idle-app-b939a8dab3fd4042961f5e8c1cea2fc2/idle-results.json`. Büyük dizin belleği/gecikmesi bu kanıtla sağlanmış sayılmaz.
 
 ## v2.1 tasarım kararları
 Adlar tek UTF-16 char havuzuna kopyalanır; kayıt başına string/nesne yoktur. Root prefix yalnız root kaydında bulunur, dosya yolları parent zincirinden yazılır. Geçici çalışma kuyruğu yalnız dizin ID'leri taşır. Native enum doğrudan span'ı havuza kopyalar; FileInfo/DirectoryInfo veya dosya başına tam yol üretilmez. Sorgular immutable snapshot üstünde kilitsiz okur; yol yalnız yol filtresi/sıralaması ya da çağıran istediğinde scratch buffer/string olarak üretilir. UI/kalıcılık/izleyici bu taşta başlatılmaz.

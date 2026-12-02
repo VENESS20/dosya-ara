@@ -19,6 +19,13 @@ public partial class MainWindow : Window
     public ObservableCollection<RecentSearch> Recent { get; } = [];
     private WindowSettings initial = new();
     private bool waitingForFrame;
+    private bool foregroundSuspended;
+    public NameSearchViewModel? NameModel { get; private set; }
+    public bool TrayModeEnabled { get; set; }
+    public bool IsNameMode => NameModel is not null && NameModeButton.IsChecked == true;
+    public event EventHandler? ReindexRequested;
+    public event EventHandler<WindowSettings>? IndexSettingsApplied;
+    private Action<IReadOnlyList<string>>? copyNamePaths, dragNamePaths;
     public MainWindow() : this(null) { }
     public MainWindow(MainViewModel? model)
     {
@@ -27,17 +34,77 @@ public partial class MainWindow : Window
         DataContext = Model; RecentList.ItemsSource = Recent;
         Model.FileAdded += (_, _) =>
         {
+            if (TrayModeEnabled && !IsVisible) return;
             if (waitingForFrame || Model.FirstDisplayedMilliseconds is not null) return;
             waitingForFrame = true; CompositionTarget.Rendering += FrameRendered;
         };
         Model.SearchCompleted += (_, options) =>
         {
+            if (options.ExplicitFiles is not null) { SaveSettings(); return; }
             var key = JsonSerializer.Serialize(options);
             var existing = Recent.FirstOrDefault(item => JsonSerializer.Serialize(item.Options) == key);
             if (existing is not null) Recent.Remove(existing);
             Recent.Insert(0, new(options, DateTimeOffset.Now)); while (Recent.Count > 12) Recent.RemoveAt(Recent.Count - 1);
             SaveSettings();
         };
+        IsVisibleChanged += (_, _) => { if (IsVisible) foregroundSuspended = false; UpdateForegroundActivity(); };
+        StateChanged += (_, _) => UpdateForegroundActivity();
+        Model.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainViewModel.IsSearching) or "") UpdateForegroundActivity(); };
+    }
+    public void ConfigureNameMode(NameSearchViewModel names, bool defaultNameMode = true,
+        Action<IReadOnlyList<string>>? copyPaths = null, Action<IReadOnlyList<string>>? dragPaths = null)
+    {
+        NameModel = names; NameModeView.Model = names; ModeBar.Visibility = Visibility.Visible;
+        copyNamePaths = copyPaths ?? (paths => Clipboard.SetText(string.Join(Environment.NewLine, ValidateNamePaths(paths))));
+        dragNamePaths = dragPaths ?? (paths => DragDrop.DoDragDrop(NameModeView, new DataObject(DataFormats.FileDrop, ValidateNamePaths(paths)), DragDropEffects.Copy));
+        names.FileScopeRequested += (_, paths) => Run(() => { Model.SetExplicitFiles(paths); SelectNameMode(false); ContentInput.Focus(); });
+        names.ClipboardRequested += (_, paths) => Run(() => copyNamePaths(paths));
+        names.DragRequested += (_, paths) => Run(() => dragNamePaths(paths));
+        SelectNameMode(defaultNameMode);
+    }
+    private static string[] ValidateNamePaths(IReadOnlyList<string> paths)
+        => paths.Select(path => WindowsFileActions.ValidateIndexPath(path, false)).ToArray();
+    public void SelectNameMode(bool names)
+    {
+        if (NameModel is null) return;
+        NameModeButton.IsChecked = names; ContentModeButton.IsChecked = !names; ApplyMode(names);
+    }
+    private void ModeChanged(object sender, RoutedEventArgs e) { if (NameModel is not null) ApplyMode(NameModeButton.IsChecked == true); }
+    private void ApplyMode(bool names)
+    {
+        NameModeView.Visibility = names ? Visibility.Visible : Visibility.Collapsed;
+        ContentModePanel.Visibility = names ? Visibility.Collapsed : Visibility.Visible;
+        LegacyStatusBar.Visibility = names ? Visibility.Collapsed : Visibility.Visible;
+        UpdateForegroundActivity();
+    }
+    public void StopForegroundWork()
+    {
+        foregroundSuspended = true;
+        Model.Cancel(); if (NameModel is not null) NameModel.IsVisible = false;
+        CompositionTarget.Rendering -= FrameRendered; waitingForFrame = false;
+        ContentProgress.IsIndeterminate = false;
+    }
+    private void UpdateForegroundActivity()
+    {
+        if (NameModel is null) return; // preserve legacy constructor/test behavior
+        bool foreground = !foregroundSuspended && IsVisible && WindowState != WindowState.Minimized;
+        NameModel.IsVisible = foreground && NameModeButton.IsChecked == true;
+        ContentProgress.IsIndeterminate = foreground && ContentModeButton.IsChecked == true && Model.IsSearching;
+        if (!foreground) { CompositionTarget.Rendering -= FrameRendered; waitingForFrame = false; }
+    }
+    public void SetDesktopWarning(string? warning) => DesktopWarning.Text = warning ?? "";
+    public void SetPreferences(WindowSettings preferences) { initial = preferences; SaveSettings(); }
+    public void FocusSearchInput()
+    {
+        if (IsNameMode) (NameModeView.FindName("QueryBox") as Control)?.Focus(); else ContentInput.Focus();
+    }
+    private void ReindexClick(object sender, RoutedEventArgs e) => ReindexRequested?.Invoke(this, EventArgs.Empty);
+    private void ClearFileScope(object sender, RoutedEventArgs e) => Run(() => Model.SetExplicitFiles(null));
+    private void IndexSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Controls.IndexSettingsWindow(initial) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } changed) return;
+        initial = changed; SaveSettings(); IndexSettingsApplied?.Invoke(this, initial);
     }
     private void FrameRendered(object? sender, EventArgs e) => RecordResultFrame();
     internal bool RecordResultFrame()
@@ -48,6 +115,7 @@ public partial class MainWindow : Window
     public void ApplySettings(WindowSettings settings)
     {
         initial = settings; Model.Restore(settings.Query);
+        if (NameModel is not null) { NameModel.Query = settings.NameQuery; SelectNameMode(settings.DefaultNameMode); }
         foreach (var recent in settings.Recent) Recent.Add(recent);
         var area = SystemParameters.WorkArea;
         Width = Math.Max(MinWidth, Math.Min(settings.Width, area.Width)); Height = Math.Max(MinHeight, Math.Min(settings.Height, area.Height));
@@ -63,7 +131,7 @@ public partial class MainWindow : Window
             Core.Search.SearchOptions query;
             try { query = Model.BuildOptions(); } catch (ArgumentException) { query = initial.Query; }
             var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-            var saved = new WindowSettings { Query = query, Recent = Recent.ToArray(), Width = bounds.Width, Height = bounds.Height, Left = bounds.Left, Top = bounds.Top, Maximized = WindowState == WindowState.Maximized };
+            var saved = initial with { Query = query, Recent = Recent.ToArray(), Width = bounds.Width, Height = bounds.Height, Left = bounds.Left, Top = bounds.Top, Maximized = WindowState == WindowState.Maximized, NameQuery = NameModel?.Query ?? initial.NameQuery };
             Settings.Save(saved); initial = saved;
             SettingsWarning.Text = "";
         }
@@ -104,6 +172,7 @@ public partial class MainWindow : Window
     }
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
+        if (TrayModeEnabled) { CompositionTarget.Rendering -= FrameRendered; waitingForFrame = false; SaveSettings(); return; }
         if (Model.IsSearching) { Model.Cancel(); e.Cancel = true; SettingsWarning.Text = "Arama durduruluyor; tamamlandıktan sonra pencereyi kapatabilirsiniz."; return; }
         CompositionTarget.Rendering -= FrameRendered; SaveSettings();
     }

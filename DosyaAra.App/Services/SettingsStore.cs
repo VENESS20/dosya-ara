@@ -19,6 +19,12 @@ public sealed record WindowSettings
     public bool Maximized { get; init; }
     public SearchOptions Query { get; init; } = new();
     public IReadOnlyList<RecentSearch> Recent { get; init; } = [];
+    public IReadOnlyList<string>? IndexRoots { get; init; }
+    public IReadOnlyList<string> IndexExclusions { get; init; } = ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"];
+    public bool DefaultNameMode { get; init; } = true;
+    public string Hotkey { get; init; } = "Ctrl+Alt+Space";
+    public bool StartWithWindows { get; init; }
+    public string NameQuery { get; init; } = "";
 }
 public sealed class SettingsStore(string directory)
 {
@@ -75,6 +81,7 @@ public sealed class SettingsStore(string directory)
         query ??= new();
         return query with
         {
+            ExplicitFiles = null, // transient selected file sets are never serialized as search history
             Roots = (query.Roots ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Take(128).ToArray(),
             Extensions = (query.Extensions ?? []).Where(p => p is not null).Take(128).ToArray(),
             ExcludedDirectories = (query.ExcludedDirectories ?? []).Where(p => p is not null).Take(128).ToArray(),
@@ -88,8 +95,17 @@ public sealed class SettingsStore(string directory)
         Left = value.Left is { } left && double.IsFinite(left) ? left : null,
         Top = value.Top is { } top && double.IsFinite(top) ? top : null,
         Query = CleanQuery(value.Query),
+        IndexRoots = value.IndexRoots?.Where(IsLocalIndexRoot).Take(128).Select(Path.GetFullPath).ToArray(),
+        IndexExclusions = (value.IndexExclusions ?? ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"]).Where(p => !string.IsNullOrWhiteSpace(p)).Take(128).ToArray(),
+        Hotkey = HotkeyGesture.TryParse(value.Hotkey, out var gesture) ? gesture.ToString() : "Ctrl+Alt+Space",
+        NameQuery = value.NameQuery is { Length: <= 8192 } nameQuery ? nameQuery : "",
         Recent = (value.Recent ?? []).Where(item => item is not null).Take(12).Select(item => item with { Options = CleanQuery(item.Options) }).ToArray()
     };
+    private static bool IsLocalIndexRoot(string path)
+    {
+        try { return !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\") && path.Length >= 3 && path[1] == ':' && !path.AsSpan(2).Contains(':') && Path.GetFullPath(path).Length > 0; }
+        catch (ArgumentException) { return false; }
+    }
     private static bool CheckFile(string path)
     {
         try

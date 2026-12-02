@@ -36,13 +36,22 @@ Yalnız kendi oluşturduğunuz deneme klasörlerini kullanın; kullanıcı belge
 
 Core doğruluk, 5.000 gerçek dosyalı bağımsız referans, regex timeout, iptal ve bağlantı güvenliği testlidir. STA testleri gerçek MainWindow şablonlarını ve 20.000 sonuçta sanallaştırmayı doğrular. 50.000 dosya benchmark'ı ilk dosya callback'ini ve ayrı UI aramasında gerçek layout/bitmap kare süresini ölçer. Bunlar tüm DPI/tema/etkileşim maddelerinin elle yapıldığı anlamına gelmez. Görsel kayıt yalnız proje içinde üretilen örnek verilerle yapılmıştır.
 
-## v2 ilk Core taşı ve sonraki manuel kontroller
+## v2 ad modu ve tepsi
 
-v2.1 yalnız `DosyaAra.Core.Index` ekler; mevcut WPF ekranında yeni ad modu/tepsi henüz yoktur. Yeni metadata/sorgu doğruluğu, düşük öncelik ve sahte tam ekran duraklama kontrolleri otomatik testlerdedir. Aşağıdakiler v2.3–v2.4 için açık kalır:
+Ad ekranı, içerik köprüsü ve tepsi uygulanmıştır. Aşağıdaki etkileşimler gerçek masaüstünde elle kontrol edilmelidir; otomatik kanıt bunların yerine işaretlenmez.
 
-- [ ] Gerçek tam ekran oyun/D3D/sunum açınca tarama ve watcher işleme durur; çıkınca devam eder, global kısayol çalışır.
-- [ ] Gizli pencerede UI timer/animasyon yok; 60 saniye boşta CPU ve çalışma kümesi ölçülür.
-- [ ] Tepsiye kapanma, tek örnek, kısayol çakışması ve yeniden açılma; Windows başlangıcı varsayılan kapalı.
-- [ ] Ad sonuçlarında sanallaştırma, kabuk eylemleri ve seçili sonuçlarda içerik araması.
+- [ ] Varsayılan Ad modunda `rapor`, `rapor ext:txt;md`, `"İŞ rapor"`, `!taslak`, `yol:deneme`, `size:>1kb`, `dm:son7gun`, `regex:^rapor` sorgularını kendi örneklerinizde deneyin. Geçersiz sorgu açıklama verir.
+- [ ] Yazarken pencereyi taşıyın ve sonuçları kaydırın; sıralama/yön değişsin, ad eşleşmeleri vurgulansın. Uzun yol tooltip/kaydırmayla okunabilsin.
+- [ ] Birden çok dosya seçip Seçilenlerin içinde ara'ya basın; İçerik modunda dosya kümesi görünür. Kapsamı temizle kök moduna döner. Tüm bulunanlar 50.000 dosyayı aşınca açıklama verilir, sessiz kırpılmaz.
+- [ ] Enter, Ctrl+Enter ve sağ tık eylemlerini kendi metin dosyalarınızda deneyin. Ctrl+C panoyu değiştirir; sürükle-bırak hedefi kopyalama olarak sunulur. Yürütülebilir, betik, link ve özel ad açılmamalıdır.
+- [ ] Pencereyi kapatınca tepside kalsın; Aç ve Ctrl+Alt+Space ile geri gelsin. Küçültülmüş pencere kısayolla görünür olsun. İkinci uygulama örneği mevcut pencereyi açsın.
+- [ ] Kısayol çakışmasında uyarı görünsün ve önceki kısayol çalışsın. Ayarlardan değiştirip tekrar deneyin.
+- [ ] Dizin ve tepsi ayarlarında yalnız kendi örnek köklerinizi seçin; dışlama ekleyip Yeniden dizinle'yi deneyin. Kökleri çıkarınca eski sonuçlar kaybolsun.
+- [ ] Windows ile başlat varsayılan kapalıdır. İsteğe bağlı olarak açıkça etkinleştirip kendi Run kaydını, ardından kapatıp kaldırılmasını kontrol edin. Otomatik testler gerçek kayıt defterine yazmaz.
+- [ ] Gerçek tam ekran oyun/D3D/sunum açınca tarama ve watcher işleme duraklasın; çıkınca devam etsin, global kısayol çalışsın. Fake sağlayıcılı durakla/devam testleri ayrıca vardır.
+- [ ] Tepsi Çıkış işlemi bütün işçileri ve simgeyi kapatsın; sonraki başlatmada cache hemen kullanılsın ve arka planda tazelensin.
+- [ ] 125/150/200% DPI, dar pencere, Windows açık/koyu tema ve yüksek kontrastta etiketleri kontrol edin.
 
-Bu kullanıcı etkileşimleri ilk Core taşında elle doğrulanmış sayılmaz.
+Otomatik WPF testleri 100.000 sonuçta sınırlı satır nesnesi/sanallaştırma, input heartbeat, eski sorgunun yeni sonucu ezmemesi, gizlenince iptal, seçili/tüm kapsam ve fake kabuk/kopyalama işlemlerini doğrular. Yerel bitmap `work/v2-name-preview.png` gerçek şablonlardan, yalnız sentetik veriden üretilir. Native tepsi/hotkey/tek örnek politikası fake'ler ve benzersiz test mutex/event adlarıyla sınanır. Gerçek oyun ve bütün DPI kontrollerinin elle yapıldığı iddia edilmez.
+
+Gizli gerçek uygulama, proje içi 80 dosyalık kök ve ayar/cache hedefiyle 60,053 saniye ölçüldü: tek çekirdeğe göre %0,0260 CPU (15,625 ms işlemci süresi). Pencere görünür değildi; kendi `--quit` sinyaliyle normal çıktı. Bu ölçüm 500k/2M bellek kanıtı değildir. Ayrıntılı yöntem ve büyük dizin ölçümleri README'de tutulur.

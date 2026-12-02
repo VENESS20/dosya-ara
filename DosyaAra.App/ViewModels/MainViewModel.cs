@@ -15,6 +15,18 @@ public sealed class MainViewModel(ISearchFileSystem fileSystem, IFileActions act
     private readonly Stopwatch clock = new();
     public ObservableCollection<string> Roots { get; } = [];
     public ObservableCollection<FileNode> Results { get; } = [];
+    private IReadOnlyList<string>? explicitFiles;
+    public IReadOnlyList<string>? ExplicitFiles => explicitFiles;
+    public string FileScopeSummary => explicitFiles is null ? "Klasörlerde içerik araması" : $"Ad sonuçlarından {explicitFiles.Count:N0} dosyada ara";
+    public bool HasFileScope => explicitFiles is not null;
+    public Task ActiveSearch { get; private set; } = Task.CompletedTask;
+    public void SetExplicitFiles(IReadOnlyList<string>? paths)
+    {
+        if (IsSearching) throw new InvalidOperationException("Önce devam eden içerik aramasını durdurun.");
+        if (paths is not null && (paths.Count > 50_000 || paths.Any(p => string.IsNullOrWhiteSpace(p) || !Path.IsPathFullyQualified(p))))
+            throw new ArgumentException("En çok 50.000 mutlak dosya yolu seçilebilir.");
+        explicitFiles = paths?.Distinct(StringComparer.Ordinal).ToArray(); NotifyAll();
+    }
     public string NamePattern { get; set; } = "*";
     public string ContentPattern { get; set; } = "";
     public string Extensions { get; set; } = "";
@@ -62,6 +74,7 @@ public sealed class MainViewModel(ISearchFileSystem fileSystem, IFileActions act
     public SearchOptions BuildOptions() => new()
     {
         Roots = Roots.ToArray(), NamePattern = string.IsNullOrEmpty(NamePattern) ? "*" : NamePattern,
+        ExplicitFiles = explicitFiles,
         ContentPattern = ContentPattern, Extensions = Split(Extensions), ExcludedDirectories = Split(Exclusions),
         IncludeSubdirectories = IncludeSubdirectories, CaseSensitive = CaseSensitive, WholeWord = WholeWord, UseRegex = UseRegex,
         MinimumBytes = Size(MinimumBytes), MaximumBytes = Size(MaximumBytes),
@@ -72,6 +85,7 @@ public sealed class MainViewModel(ISearchFileSystem fileSystem, IFileActions act
     {
         if (IsSearching) return;
         Roots.Clear(); foreach (var root in options.Roots) Roots.Add(root);
+        explicitFiles = options.ExplicitFiles?.ToArray();
         NamePattern = options.NamePattern; ContentPattern = options.ContentPattern ?? "";
         Extensions = string.Join("; ", options.Extensions); Exclusions = string.Join("; ", options.ExcludedDirectories);
         MinimumBytes = options.MinimumBytes?.ToString(CultureInfo.InvariantCulture) ?? ""; MaximumBytes = options.MaximumBytes?.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -79,7 +93,12 @@ public sealed class MainViewModel(ISearchFileSystem fileSystem, IFileActions act
         IncludeSubdirectories = options.IncludeSubdirectories; CaseSensitive = options.CaseSensitive; WholeWord = options.WholeWord; UseRegex = options.UseRegex;
         NotifyAll();
     }
-    public async Task SearchAsync()
+    public Task SearchAsync()
+    {
+        if (IsSearching) return Task.CompletedTask;
+        return ActiveSearch = RunSearchAsync();
+    }
+    private async Task RunSearchAsync()
     {
         if (IsSearching) return;
         var run = ++generation;
