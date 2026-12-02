@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace DosyaAra.Core.Index;
 
 [Flags]
-public enum IndexEntryFlags { None = 0, Directory = 1, Root = 2, Deleted = 4 }
+public enum IndexEntryFlags { None = 0, Directory = 1, Root = 2, Deleted = 4, AsciiName = 8 }
 
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct IndexRecord(int Parent, int NameOffset, int NameLength,
@@ -17,14 +17,17 @@ public sealed class CompactFileIndex
     internal readonly IndexRecord[][] RecordBlocks;
     internal readonly char[][] NameBlocks;
     internal readonly int LastNameUsed;
-    internal CompactFileIndex(IndexRecord[][] records, char[][] names, int count, int chars, int lastNameUsed, int searchable, int deleted = 0)
-        => (RecordBlocks, NameBlocks, Count, NameCharacterCount, LastNameUsed, SearchableCount, DeletedCount) = (records, names, count, chars, lastNameUsed, searchable, deleted);
+    private readonly object pathOrderGate = new();
+    private IndexPathOrder? pathOrder;
+    internal IndexPathOrder? CachedPathOrder => Volatile.Read(ref pathOrder);
+    internal CompactFileIndex(IndexRecord[][] records, char[][] names, int count, int chars, int lastNameUsed, int searchable, int deleted = 0, IndexPathOrder? pathOrder = null)
+        => (RecordBlocks, NameBlocks, Count, NameCharacterCount, LastNameUsed, SearchableCount, DeletedCount, this.pathOrder) = (records, names, count, chars, lastNameUsed, searchable, deleted, pathOrder);
     public int Count { get; }
     public int SearchableCount { get; }
     public int DeletedCount { get; }
     public int NameCharacterCount { get; }
     public long StorageBytes => (long)RecordBlocks.Length * RecordCapacity * 32 + (long)NameBlocks.Length * NameCapacity * 2
-        + (RecordBlocks.LongLength + NameBlocks.LongLength) * IntPtr.Size;
+        + (RecordBlocks.LongLength + NameBlocks.LongLength) * IntPtr.Size + (CachedPathOrder?.StorageBytes ?? 0);
     public long SharedStorageBytes(CompactFileIndex other)
     {
         long total = 0;
@@ -32,9 +35,41 @@ public sealed class CompactFileIndex
             if (ReferenceEquals(RecordBlocks[i], other.RecordBlocks[i])) total += RecordCapacity * 32;
         for (int i = 0; i < Math.Min(NameBlocks.Length, other.NameBlocks.Length); i++)
             if (ReferenceEquals(NameBlocks[i], other.NameBlocks[i])) total += NameCapacity * 2;
+        var cached = CachedPathOrder;
+        if (cached is not null && ReferenceEquals(cached, other.CachedPathOrder)) total += cached.StorageBytes;
         return total;
     }
+    public void PrepareSearch(CancellationToken token = default) => GetPathOrder(null, token);
+    internal IndexPathOrder GetPathOrder(IUserStateProvider? state, CancellationToken token)
+    {
+        BackgroundGate.Wait(state, token);
+        var cached = CachedPathOrder;
+        if (cached is not null && cached.Order.Length == Count) return cached;
+        while (!Monitor.TryEnter(pathOrderGate, 50))
+        {
+            token.ThrowIfCancellationRequested();
+            BackgroundGate.Wait(state, token);
+            cached = CachedPathOrder;
+            if (cached is not null && cached.Order.Length == Count) return cached;
+        }
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            cached = CachedPathOrder;
+            if (cached is null || cached.Order.Length != Count)
+            {
+                cached = IndexPathOrder.Build(this, cached, state, token);
+                Volatile.Write(ref pathOrder, cached);
+            }
+            return cached;
+        }
+        finally { Monitor.Exit(pathOrderGate); }
+    }
+    internal static bool IsAsciiName(ReadOnlySpan<char> name) => System.Text.Ascii.IsValid(name);
     public IndexRecord this[int id] => (uint)id < (uint)Count ? RecordBlocks[id >> RecordShift][id & (RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
+    internal ref readonly IndexRecord RecordUnchecked(int id) => ref RecordBlocks[id >> RecordShift][id & (RecordCapacity - 1)];
+    internal ReadOnlySpan<char> GetName(in IndexRecord record)
+        => NameBlocks[record.NameOffset >> NameShift].AsSpan(record.NameOffset & (NameCapacity - 1), record.NameLength);
     public ReadOnlySpan<char> GetName(int id)
     {
         var r = this[id]; return NameBlocks[r.NameOffset >> NameShift].AsSpan(r.NameOffset & (NameCapacity - 1), r.NameLength);
@@ -66,6 +101,7 @@ public sealed class CompactFileIndex
 
     internal void WriteData(Stream stream, CancellationToken token = default, IUserStateProvider? userState = null)
     {
+        var ordered = GetPathOrder(userState, token);
         using var header = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         header.Write(Count); header.Write(NameCharacterCount); header.Write(NameBlocks.Length); header.Write(LastNameUsed);
         for (int b = 0; b < RecordBlocks.Length; b++)
@@ -78,6 +114,27 @@ public sealed class CompactFileIndex
             BackgroundGate.Wait(userState, token);
             stream.Write(MemoryMarshal.AsBytes(NameBlocks[b].AsSpan(0, b == NameBlocks.Length - 1 ? LastNameUsed : NameCapacity)));
         }
+        header.Write(ordered.Order.Length); header.Write(ordered.Groups?.Length ?? -1);
+        WriteIntegers(stream, ordered.Order, token, userState);
+        if (ordered.Groups is not null) WriteIntegers(stream, ordered.Groups, token, userState);
+    }
+    private static void WriteIntegers(Stream stream, int[] values, CancellationToken token, IUserStateProvider? userState)
+    {
+        for (int offset = 0; offset < values.Length; offset += 1024)
+        {
+            BackgroundGate.Wait(userState, token);
+            stream.Write(MemoryMarshal.AsBytes(values.AsSpan(offset, Math.Min(1024, values.Length - offset))));
+        }
+    }
+    private static int[] ReadIntegers(Stream stream, int count, CancellationToken token, IUserStateProvider? userState)
+    {
+        var values = new int[count];
+        for (int offset = 0; offset < count; offset += 1024)
+        {
+            BackgroundGate.Wait(userState, token);
+            stream.ReadExactly(MemoryMarshal.AsBytes(values.AsSpan(offset, Math.Min(1024, count - offset))));
+        }
+        return values;
     }
     internal static CompactFileIndex ReadData(Stream stream, CancellationToken token = default, IUserStateProvider? userState = null)
     {
@@ -86,7 +143,7 @@ public sealed class CompactFileIndex
         if (count < 0 || count > 8_000_000 || chars < 0 || nameCount < 0 || nameCount > 4096 || lastUsed < 0 || lastUsed > NameCapacity ||
             (count == 0 ? chars != 0 || nameCount != 0 || lastUsed != 0 : chars == 0 || nameCount == 0 || lastUsed == 0))
             throw new InvalidDataException("Dizin boyut başlığı geçersiz.");
-        long bytes = (long)count * 32 + (nameCount == 0 ? 0 : (long)(nameCount - 1) * NameCapacity * 2 + lastUsed * 2L);
+        long bytes = (long)count * 36 + 8 + (nameCount == 0 ? 0 : (long)(nameCount - 1) * NameCapacity * 2 + lastUsed * 2L);
         if (bytes > 512_000_000 || (stream.CanSeek && bytes > stream.Length - stream.Position)) throw new InvalidDataException("Eksik veya aşırı büyük dizin.");
         var records = new IndexRecord[(count + RecordCapacity - 1) / RecordCapacity][];
         for (int b = 0; b < records.Length; b++)
@@ -110,18 +167,31 @@ public sealed class CompactFileIndex
             if (r.NameOffset < 0 || block >= nameCount || r.NameLength < 1 || r.NameLength > NameCapacity ||
                 (long)offset + r.NameLength > (block == nameCount - 1 ? lastUsed : NameCapacity) || r.Size < 0 ||
                 r.ModifiedUtcTicks < 0 || r.ModifiedUtcTicks > DateTime.MaxValue.Ticks ||
-                (r.Flags & ~(IndexEntryFlags.Directory | IndexEntryFlags.Root | IndexEntryFlags.Deleted)) != 0 ||
+                (r.Flags & ~(IndexEntryFlags.Directory | IndexEntryFlags.Root | IndexEntryFlags.Deleted | IndexEntryFlags.AsciiName)) != 0 ||
                 (root ? r.Parent != -1 || (r.Flags & IndexEntryFlags.Directory) == 0 : r.Parent < 0 || r.Parent >= id || (index[r.Parent].Flags & IndexEntryFlags.Directory) == 0))
                 throw new InvalidDataException("Dizin kaydı geçersiz.");
             var name = index.GetName(id);
             if (name.Contains('\0') || (root ? !Path.IsPathFullyQualified(name) || name.StartsWith(@"\\") : name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual("..")))
                 throw new InvalidDataException("Dizin adı geçersiz.");
+            if (((r.Flags & IndexEntryFlags.AsciiName) != 0) != IsAsciiName(name))
+                throw new InvalidDataException("Dizin adı ASCII bayrağı geçersiz.");
             actualChars += r.NameLength;
             if ((r.Flags & IndexEntryFlags.Deleted) != 0) deleted++;
             if ((r.Flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) searchable++;
         }
         if (actualChars != chars) throw new InvalidDataException("Ad havuzu sayacı geçersiz.");
-        return new(records, names, count, chars, lastUsed, searchable, deleted);
+        int orderCount = header.ReadInt32(), groupCount = header.ReadInt32();
+        if (orderCount != count || (groupCount != -1 && groupCount != count))
+            throw new InvalidDataException("Yol sıralama boyutu geçersiz.");
+        long orderBytes = ((long)orderCount + Math.Max(0, groupCount)) * sizeof(int);
+        if (bytes + Math.Max(0, groupCount) * 4L > 512_000_000 ||
+            (stream.CanSeek && orderBytes > stream.Length - stream.Position))
+            throw new InvalidDataException("Eksik veya aşırı büyük yol sıralaması.");
+        int[] order = ReadIntegers(stream, orderCount, token, userState);
+        int[]? groups = groupCount < 0 ? null : ReadIntegers(stream, groupCount, token, userState);
+        var result = new CompactFileIndex(records, names, count, chars, lastUsed, searchable, deleted);
+        result.pathOrder = IndexPathOrder.FromStored(result, order, groups, userState, token);
+        return result;
     }
 }
 
@@ -133,6 +203,7 @@ public sealed class IndexSnapshotBuilder
     private readonly HashSet<int> ownedRecords = new(), ownedNames = new();
     private int count, chars, lastNameUsed, searchable, deleted;
     private bool sealedSnapshot;
+    private readonly IndexPathOrder? previousPathOrder;
     private readonly object gate = new();
     public IndexSnapshotBuilder() { records = new(); names = new(); }
     public IndexSnapshotBuilder(CompactFileIndex basis)
@@ -141,8 +212,9 @@ public sealed class IndexSnapshotBuilder
         records = new(basis.RecordBlocks); names = new(basis.NameBlocks);
         (count, chars, lastNameUsed, searchable) = (basis.Count, basis.NameCharacterCount, basis.LastNameUsed, basis.SearchableCount);
         deleted = basis.DeletedCount;
+        previousPathOrder = basis.CachedPathOrder;
     }
-    internal int Count => count;
+    internal int Count => Volatile.Read(ref count);
     internal IndexRecord Record(int id) => (uint)id < (uint)count ? records[id >> CompactFileIndex.RecordShift][id & (CompactFileIndex.RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
     internal ReadOnlySpan<char> Name(int id) { var r = Record(id); return names[r.NameOffset >> CompactFileIndex.NameShift].AsSpan(r.NameOffset & (CompactFileIndex.NameCapacity - 1), r.NameLength); }
     public int AddRoot(string path, DateTime modifiedUtc = default)
@@ -153,6 +225,8 @@ public sealed class IndexSnapshotBuilder
         {
             CheckOpen();
             if (name.IsEmpty || name.Length > CompactFileIndex.NameCapacity || size < 0) throw new ArgumentException("Ad/boyut geçersiz.");
+            flags &= ~IndexEntryFlags.AsciiName;
+            if (CompactFileIndex.IsAsciiName(name)) flags |= IndexEntryFlags.AsciiName;
             bool root = (flags & IndexEntryFlags.Root) != 0;
             if (root ? parent != -1 || (flags & IndexEntryFlags.Directory) == 0 : (uint)parent >= (uint)count ||
                 (Record(parent).Flags & (IndexEntryFlags.Directory | IndexEntryFlags.Deleted)) != IndexEntryFlags.Directory ||
@@ -220,6 +294,6 @@ public sealed class IndexSnapshotBuilder
     }
     public CompactFileIndex Build()
     {
-        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted); }
+        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted, previousPathOrder); }
     }
 }

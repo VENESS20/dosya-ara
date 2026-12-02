@@ -39,7 +39,10 @@ public sealed class IndexReferenceTests
         // Freeze directory metadata after fixture creation, as with the file timestamps above.
         foreach (string directory in Directory.EnumerateDirectories(fixture.Root, "*", SearchOption.AllDirectories))
             Directory.SetLastWriteTimeUtc(directory, new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc));
+        var scanTimer = System.Diagnostics.Stopwatch.StartNew();
         var build = await new FileIndexBuilder().BuildAsync(new() { Roots = [fixture.Root, Path.Combine(fixture.Root, "grup 00")] }, new ActiveUser());
+        scanTimer.Stop();
+        Console.WriteLine($"Real disk index: {build.Index.Count} entries; {scanTimer.Elapsed.TotalMilliseconds:F3} ms; {build.WorkerCount} background workers; fixture creation and reference enumeration excluded.");
         var expected = Enumerate(fixture.Root).ToArray();
         Assert.True(expected.Length >= 20000);
         Assert.Equal(0, build.SkippedErrors);

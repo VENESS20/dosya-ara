@@ -92,6 +92,9 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     private long generation;
     private volatile bool disposed, visible = true;
     private int indexNotificationPending;
+    private CompactFileIndex? observedSnapshot;
+    private double searchMilliseconds;
+    private string? statusNotice;
     private string query = "";
     private IndexSort sort = IndexSort.Relevance;
     private bool descending;
@@ -109,7 +112,7 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         {
             if (visible == value) return; visible = value; Notify();
             if (value) Schedule();
-            else { CancelPending(); Results = null; Notify(nameof(Results)); }
+            else { CancelPending(); Results = null; observedSnapshot = null; Notify(nameof(Results)); }
         }
     }
     public NameResultCollection? Results { get; private set; }
@@ -125,7 +128,10 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         dispatcher.Post(() =>
         {
             Interlocked.Exchange(ref indexNotificationPending, 0);
-            if (!disposed && visible) Schedule();
+            if (disposed || !visible) return;
+            var current = snapshots();
+            if (!ReferenceEquals(current, observedSnapshot)) { observedSnapshot = current; Schedule(); }
+            else RefreshStatus();
         });
     }
     private void CancelPending()
@@ -153,10 +159,8 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
             {
                 if (!Current()) return;
                 if (!ReferenceEquals(snapshot, snapshots())) { Schedule(); return; }
-                Results = output.Rows; Error = output.Error;
-                var state = live?.Status;
-                string indexStatus = state?.IsPaused == true ? "duraklatıldı" : state?.IsScanning == true ? "taranıyor" : "güncel";
-                Status = Error ?? $"{snapshot.SearchableCount:N0} öğe • {indexStatus} • {Results!.Count:N0} sonuç • {output.Elapsed:F0} ms";
+                observedSnapshot = snapshot; Results = output.Rows; Error = output.Error; statusNotice = null;
+                searchMilliseconds = output.Elapsed; RefreshStatus();
                 NotifyAll();
             }).ConfigureAwait(false);
         }
@@ -167,6 +171,14 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         }
         finally { Interlocked.CompareExchange(ref pending, null, owner); owner.Dispose(); }
         bool Current() => !disposed && visible && !token.IsCancellationRequested && run == Volatile.Read(ref generation);
+    }
+    private void RefreshStatus()
+    {
+        if (observedSnapshot is null) return;
+        var state = live?.Status;
+        string indexStatus = state?.IsPaused == true ? "duraklatıldı" : state?.IsScanning == true ? $"taranıyor yaklaşık %{state.ProgressPercent}" : "güncel";
+        Status = Error ?? statusNotice ?? $"{observedSnapshot.SearchableCount:N0} öğe • {indexStatus} • {Results?.Count ?? 0:N0} sonuç • {searchMilliseconds:F0} ms";
+        Notify(nameof(Status));
     }
     private Task PublishAsync(Action action)
     {
@@ -183,7 +195,7 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         if (selected is not null && selected.Any(row => result is null || !result.Contains(row))) return;
         var paths = await Task.Run(() => (selected is null ? result?.FilePaths() ?? [] : selected.Where(r => !r.IsDirectory).Select(r => r.Path)).Take(50_001).ToArray());
         if (disposed || !visible || request != Volatile.Read(ref generation) || !ReferenceEquals(result, Results)) return;
-        if (paths.Length > 50_000) { Status = "İçerik araması için en çok 50.000 dosya seçin veya sorguyu daraltın."; Notify(nameof(Status)); return; }
+        if (paths.Length > 50_000) { statusNotice = Status = "İçerik araması için en çok 50.000 dosya seçin veya sorguyu daraltın."; Notify(nameof(Status)); return; }
         if (paths.Length > 0) FileScopeRequested?.Invoke(this, paths);
     }
     public void Open(NameSearchRow row) => Act(() => actions.OpenDefault(row.Path));
@@ -196,8 +208,8 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     }
     public void RequestDrag(IEnumerable<NameSearchRow> rows)
     { var paths = rows.Select(r => r.Path).ToArray(); if (paths.Length > 0) DragRequested?.Invoke(this, paths); }
-    private void Act(Action action) { try { action(); } catch (Exception ex) { Status = ex.Message; Notify(nameof(Status)); } }
-    public void Dispose() { if (disposed) return; disposed = true; if (live is not null) live.Changed -= IndexChanged; CancelPending(); }
+    private void Act(Action action) { try { action(); } catch (Exception ex) { statusNotice = Status = ex.Message; Notify(nameof(Status)); } }
+    public void Dispose() { if (disposed) return; disposed = true; if (live is not null) live.Changed -= IndexChanged; CancelPending(); Results = null; observedSnapshot = null; }
 }
 
 

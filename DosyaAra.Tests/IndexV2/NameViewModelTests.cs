@@ -30,6 +30,15 @@ public sealed class NameViewModelTests
         return builder.Build();
     }
     [Fact]
+    public async Task Status_notifications_without_snapshot_changes_preserve_current_results()
+    {
+        var snapshot = Snapshot(100); using var vm = new NameSearchViewModel(() => snapshot, new Actions(), new Immediate());
+        await vm.SearchNowAsync(); var results = vm.Results; Assert.NotNull(results);
+        for (int i = 0; i < 8; i++) vm.NotifyIndexChanged();
+        await Task.Delay(400); Assert.Same(results, vm.Results);
+    }
+
+    [Fact]
     public async Task Large_results_are_complete_and_row_cache_is_bounded()
     {
         var snapshot = Snapshot(100_001); using var vm = new NameSearchViewModel(() => snapshot, new Actions(), new Immediate());
@@ -60,6 +69,7 @@ public sealed class NameViewModelTests
         var snapshot = Snapshot(50_001); using var vm = new NameSearchViewModel(() => snapshot, new Actions(), new Immediate());
         IReadOnlyList<string>? scope = null; vm.FileScopeRequested += (_, paths) => scope = paths;
         await vm.SearchNowAsync(); await vm.RequestFileScopeAsync(); Assert.Null(scope); Assert.Contains("50.000", vm.Status);
+        vm.NotifyIndexChanged(); await Task.Delay(150); Assert.Contains("50.000", vm.Status);
         await vm.RequestFileScopeAsync([vm.Results![0], vm.Results[1]]); Assert.Equal(2, scope!.Count);
     }
     [Fact]

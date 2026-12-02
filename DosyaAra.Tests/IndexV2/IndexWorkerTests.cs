@@ -8,6 +8,30 @@ namespace DosyaAra.Tests.IndexV2;
 [Collection("IndexV2")]
 public sealed class IndexWorkerTests
 {
+    [Fact]
+    public async Task Progress_observer_failure_is_fatal_instead_of_silently_skipping_a_directory()
+    {
+        using var fixture = new IndexFixture(); int reports = 0;
+        await Assert.ThrowsAsync<IOException>(async () => await new FileIndexBuilder().BuildAsync(new()
+        {
+            Roots = [fixture.Root], MaxWorkers = 1,
+            Progress = _ => { if (Interlocked.Increment(ref reports) == 1) throw new IOException("observer failure"); }
+        }, new ActiveUser()).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Scan_progress_reports_discovered_work_and_finishes_without_an_idle_timer()
+    {
+        using var fixture = new IndexFixture();
+        for (int i = 0; i < 12; i++) Directory.CreateDirectory(Path.Combine(fixture.Root, $"dir-{i}"));
+        var reports = new ConcurrentQueue<IndexBuildProgress>();
+        var result = await new FileIndexBuilder().BuildAsync(new() { Roots = [fixture.Root], Progress = reports.Enqueue }, new ActiveUser());
+        Assert.NotEmpty(reports); var final = reports.Last();
+        Assert.Equal(result.Index.Count, final.Entries); Assert.Equal(100, final.EstimatedPercent);
+        Assert.All(reports, value => Assert.InRange(value.EstimatedPercent, 0, 100));
+        int count = reports.Count; await Task.Delay(350); Assert.Equal(count, reports.Count);
+    }
+
     private sealed class UserState : IUserStateProvider
     {
         internal volatile bool Paused = true;

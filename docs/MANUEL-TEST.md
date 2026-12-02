@@ -47,6 +47,7 @@ Ad ekranı, içerik köprüsü ve tepsi uygulanmıştır. Aşağıdaki etkileşi
 - [ ] Pencereyi kapatınca tepside kalsın; Aç ve Ctrl+Alt+Space ile geri gelsin. Küçültülmüş pencere kısayolla görünür olsun. İkinci uygulama örneği mevcut pencereyi açsın.
 - [ ] Kısayol çakışmasında uyarı görünsün ve önceki kısayol çalışsın. Ayarlardan değiştirip tekrar deneyin.
 - [ ] Dizin ve tepsi ayarlarında yalnız kendi örnek köklerinizi seçin; dışlama ekleyip Yeniden dizinle'yi deneyin. Kökleri çıkarınca eski sonuçlar kaybolsun.
+- [ ] Tararken durum çubuğunda yaklaşık yüzde ilerlesin; aynı sorgu sonuçları sırf yüzde değiştiği için silinip yeniden gelmesin. Gizliyken durum güncellemeleri UI işi başlatmasın.
 - [ ] Windows ile başlat varsayılan kapalıdır. İsteğe bağlı olarak açıkça etkinleştirip kendi Run kaydını, ardından kapatıp kaldırılmasını kontrol edin. Otomatik testler gerçek kayıt defterine yazmaz.
 - [ ] Gerçek tam ekran oyun/D3D/sunum açınca tarama ve watcher işleme duraklasın; çıkınca devam etsin, global kısayol çalışsın. Fake sağlayıcılı durakla/devam testleri ayrıca vardır.
 - [ ] Tepsi Çıkış işlemi bütün işçileri ve simgeyi kapatsın; sonraki başlatmada cache hemen kullanılsın ve arka planda tazelensin.
@@ -55,3 +56,5 @@ Ad ekranı, içerik köprüsü ve tepsi uygulanmıştır. Aşağıdaki etkileşi
 Otomatik WPF testleri 100.000 sonuçta sınırlı satır nesnesi/sanallaştırma, input heartbeat, eski sorgunun yeni sonucu ezmemesi, gizlenince iptal, seçili/tüm kapsam ve fake kabuk/kopyalama işlemlerini doğrular. Yerel bitmap `work/v2-name-preview.png` gerçek şablonlardan, yalnız sentetik veriden üretilir. Native tepsi/hotkey/tek örnek politikası fake'ler ve benzersiz test mutex/event adlarıyla sınanır. Gerçek oyun ve bütün DPI kontrollerinin elle yapıldığı iddia edilmez.
 
 Gizli gerçek uygulama, proje içi 80 dosyalık kök ve ayar/cache hedefiyle 60,053 saniye ölçüldü: tek çekirdeğe göre %0,0260 CPU (15,625 ms işlemci süresi). Pencere görünür değildi; kendi `--quit` sinyaliyle normal çıktı. Bu ölçüm 500k/2M bellek kanıtı değildir. Ayrıntılı yöntem ve büyük dizin ölçümleri README'de tutulur.
+
+2 Aralık güncel ölçümü60,0096059sn içinde CPU sayacında artış göstermedi (%0,00 ölçülen değer); uygulama yine gizli ve gerçek tepsi/hotkey servisleriyle çalışıp normal çıktı. İlerleme testleri işçi bitince yeni olay/timer olmadığını; durum bildiriminin aynı snapshot sorgusunu yeniden çalıştırmadığını ve50.000dosya sınırı uyarısını silmediğini doğrular. Tam ekran ve bütün DPI/tema kontrolleri yine manuel maddelerdir.

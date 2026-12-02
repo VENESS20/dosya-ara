@@ -10,7 +10,7 @@ public sealed record IndexLoadResult(CompactFileIndex? Snapshot, string? Error =
 public sealed class IndexSnapshotStore
 {
     private static readonly byte[] Magic = "DSARIDX2"u8.ToArray();
-    private const int Version = 1, HeaderLength = 44;
+    private const int Version = 2, HeaderLength = 44;
     private readonly string directory, name;
     private readonly byte[] configuration;
     public string FilePath => Path.Combine(directory, name);
@@ -24,6 +24,7 @@ public sealed class IndexSnapshotStore
     public void Save(CompactFileIndex snapshot, CancellationToken token = default, IUserStateProvider? userState = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot); BackgroundGate.Wait(userState, token);
+        snapshot.GetPathOrder(userState, token);
         using var folder = new IndexCacheDirectory(directory, true, token);
         // Refuse a known unsafe target rather than reading or truncating it.
         try { using var existing = folder.Read(name); }
@@ -48,7 +49,7 @@ public sealed class IndexSnapshotStore
         {
             using var folder = new IndexCacheDirectory(directory, false, token);
             using var stream = folder.Read(name);
-            if (stream.Length < HeaderLength + 16 + 32 || stream.Length > 512_000_000) throw new InvalidDataException("Önbellek uzunluğu geçersiz.");
+            if (stream.Length < HeaderLength + 24 + 32 || stream.Length > 512_000_000) throw new InvalidDataException("Önbellek uzunluğu geçersiz.");
             Span<byte> magic = stackalloc byte[8]; stream.ReadExactly(magic);
             using var reader = new BinaryReader(stream, Encoding.UTF8, true);
             if (!magic.SequenceEqual(Magic) || reader.ReadInt32() != Version) throw new InvalidDataException("Önbellek sürümü tanınmıyor.");

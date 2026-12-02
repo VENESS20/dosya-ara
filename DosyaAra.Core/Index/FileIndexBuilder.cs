@@ -10,7 +10,9 @@ public sealed record IndexBuildOptions
     public IReadOnlyList<string> ExcludedDirectories { get; init; } = ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"];
     public int MaxWorkers { get; init; } = Math.Max(1, Environment.ProcessorCount / 4);
     public Action<IndexWorkerState>? WorkerStarted { get; init; }
+    public Action<IndexBuildProgress>? Progress { get; init; }
 }
+public sealed record IndexBuildProgress(int Entries, long CompletedDirectories, int PendingDirectories, int EstimatedPercent);
 public sealed record IndexBuildResult(CompactFileIndex Index, long SkippedErrors, long SkippedReparsePoints,
     IReadOnlyList<string> ErrorSamples, int WorkerCount);
 
@@ -31,7 +33,7 @@ public sealed class FileIndexBuilder
         string[] excludes = options.ExcludedDirectories.Select(e => e.Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar)).ToArray();
         if (excludes.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Boş dışlama kalıbı.");
         int workers = Math.Min(options.MaxWorkers, Math.Max(1, Environment.ProcessorCount / 4));
-        return new Scan(roots, excludes, workers, options.WorkerStarted, userState ?? new WindowsUserStateProvider(), cancellationToken).Start(inline);
+        return new Scan(roots, excludes, workers, options.WorkerStarted, options.Progress, userState ?? new WindowsUserStateProvider(), cancellationToken).Start(inline);
     }
     private static string LocalRoot(string path)
     {
@@ -41,10 +43,21 @@ public sealed class FileIndexBuilder
             throw new ArgumentException("Ağ/özel aygıt kökleri desteklenmez.");
         return Path.TrimEndingDirectorySeparator(full);
     }
-    private sealed class Scan(string[] roots, string[] excludes, int workers, Action<IndexWorkerState>? observer,
+    private sealed class Scan(string[] roots, string[] excludes, int workers, Action<IndexWorkerState>? observer, Action<IndexBuildProgress>? progress,
         IUserStateProvider userState, CancellationToken token)
     {
         private readonly IndexSnapshotBuilder builder = new();
+        private long completedDirectories, nextProgress;
+        private void ReportProgress()
+        {
+            if (progress is null) return;
+            long now = Environment.TickCount64, due = Interlocked.Read(ref nextProgress);
+            if (now < due || Interlocked.CompareExchange(ref nextProgress, now + 250, due) != due) return;
+            long done = Interlocked.Read(ref completedDirectories);
+            int remaining = Math.Max(0, Volatile.Read(ref pending)) + Math.Max(0, roots.Length - Volatile.Read(ref nextRoot));
+            int percent = (int)Math.Min(99, 100 * done / Math.Max(1, done + remaining));
+            progress(new(builder.Count, done, remaining, percent));
+        }
         private readonly Channel<(int Id, string? Root)> queue = Channel.CreateUnbounded<(int, string?)>(new() { AllowSynchronousContinuations = false });
         private readonly ConcurrentQueue<string> samples = new();
         private readonly ConcurrentQueue<Exception> failures = new();
@@ -94,9 +107,18 @@ public sealed class FileIndexBuilder
                 {
                     while (queue.Reader.TryRead(out var item))
                     {
-                        try { WaitForUser(); ScanDirectory(item.Id, item.Root); }
-                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Error(item.Root ?? "Dizin #" + item.Id, e); }
-                        finally { if (Interlocked.Decrement(ref pending) == 0) ScheduleNextRoot(); }
+                        try
+                        {
+                            WaitForUser(); ReportProgress();
+                            try { ScanDirectory(item.Id, item.Root); }
+                            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Error(item.Root ?? "Dizin #" + item.Id, e); }
+                        }
+                        finally
+                        {
+                            Interlocked.Increment(ref completedDirectories);
+                            if (Interlocked.Decrement(ref pending) == 0) ScheduleNextRoot();
+                            ReportProgress();
+                        }
                     }
                 }
             }
@@ -108,7 +130,16 @@ public sealed class FileIndexBuilder
                 {
                     if (failures.TryPeek(out var error)) completion.TrySetException(error);
                     else if (token.IsCancellationRequested) completion.TrySetCanceled(token);
-                    else completion.TrySetResult(new(builder.Build(), errors, reparse, Array.AsReadOnly(samples.ToArray()), workers));
+                    else
+                    {
+                        try
+                        {
+                            var snapshot = builder.Build();
+                            progress?.Invoke(new(snapshot.Count, Interlocked.Read(ref completedDirectories), 0, 100));
+                            completion.TrySetResult(new(snapshot, errors, reparse, Array.AsReadOnly(samples.ToArray()), workers));
+                        }
+                        catch (Exception e) { completion.TrySetException(e); }
+                    }
                     abort.Dispose();
                 }
             }

@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace DosyaAra.Core.Index;
@@ -6,12 +8,70 @@ public enum IndexSort { Relevance, Name, Path, Size, Modified }
 public sealed class IndexQueryException(string message) : Exception(message);
 public sealed class IndexQuery
 {
-    internal IndexQuery(IndexTerm[] terms) => Terms = terms;
+    internal IndexQuery(IndexTerm[] terms)
+    {
+        Terms = terms;
+        RankingTerms = terms.Where(term => !term.Negated && term.Kind == TermKind.Name && term.Prepared!.PrefixLength > 0).ToArray();
+    }
     internal IndexTerm[] Terms { get; }
+    internal IndexTerm[] RankingTerms { get; }
 }
 internal enum TermKind { Name, Path, Extension, Size, Date, Directory, File, Regex }
 internal sealed record IndexTerm(TermKind Kind, string Value, bool Negated,
-    long Minimum = long.MinValue, long Maximum = long.MaxValue, Regex? Regex = null);
+    long Minimum = long.MinValue, long Maximum = long.MaxValue, Regex? Regex = null)
+{
+    internal PreparedNamePattern? Prepared { get; } = Kind is TermKind.Name or TermKind.Directory or TermKind.File ? new(Value) : null;
+}
+
+/// <summary>Query-owned folded literals; the small shared cache stores all UTF-16 equivalents of one folded character.</summary>
+internal sealed class PreparedNamePattern
+{
+    private static readonly ConcurrentDictionary<char, Lazy<SearchValues<char>>> FirstCharacters = new();
+    internal string Folded { get; }
+    internal bool IsAscii { get; }
+    internal bool IsLiteral { get; }
+    internal int PrefixLength { get; }
+    private readonly SearchValues<char>? candidates;
+    internal PreparedNamePattern(string value)
+    {
+        int wildcard = value.AsSpan().IndexOfAny('*', '?');
+        IsLiteral = wildcard < 0;
+        PrefixLength = wildcard < 0 ? value.Length : wildcard;
+        IsAscii = true;
+        foreach (char c in value) if (c > 127) { IsAscii = false; break; }
+        Folded = string.Create(value.Length, value, static (span, source) =>
+        { for (int i = 0; i < span.Length; i++) span[i] = IndexText.Fold(source[i]); });
+        if (IsLiteral && Folded.Length > 0)
+            candidates = FirstCharacters.GetOrAdd(Folded[0], static first => new(() =>
+            {
+                var equivalents = new List<char>();
+                for (int c = char.MinValue; c <= char.MaxValue; c++) if (IndexText.Fold((char)c) == first) equivalents.Add((char)c);
+                return SearchValues.Create(equivalents.ToArray());
+            }, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+    }
+    internal bool Matches(ReadOnlySpan<char> text, bool asciiEntry)
+    {
+        if (Folded.Length == 0) return true;
+        if (text.Length < Folded.Length) return false;
+        if (asciiEntry && IsAscii) return text.IndexOf(Folded, StringComparison.OrdinalIgnoreCase) >= 0;
+        int offset = 0, maximum = text.Length - Folded.Length;
+        while (offset <= maximum)
+        {
+            int found = text.Slice(offset, maximum - offset + 1).IndexOfAny(candidates!);
+            if (found < 0) return false;
+            offset += found;
+            if (StartsWith(text[offset..], Folded.Length)) return true;
+            offset++;
+        }
+        return false;
+    }
+    internal bool StartsWith(ReadOnlySpan<char> text, int length)
+    {
+        if (text.Length < length) return false;
+        for (int i = 0; i < length; i++) if (IndexText.Fold(text[i]) != Folded[i]) return false;
+        return true;
+    }
+}
 
 internal static class IndexText
 {

@@ -4,7 +4,7 @@ using System.Threading.Channels;
 
 namespace DosyaAra.Core.Index;
 
-public sealed record IndexLiveStatus(bool IsScanning, int Entries, long FullScans, long UpdateBatches, long Errors, string? Message, bool IsPaused = false);
+public sealed record IndexLiveStatus(bool IsScanning, int Entries, long FullScans, long UpdateBatches, long Errors, string? Message, bool IsPaused = false, int ProgressPercent = 0);
 
 /// <summary>One sleeping background worker; bounded 500ms event batches and immutable publication.</summary>
 public sealed class LiveFileIndex : IAsyncDisposable
@@ -25,6 +25,7 @@ public sealed class LiveFileIndex : IAsyncDisposable
     private Thread? worker;
     private long fullScans, batches, errors;
     private bool scanning;
+    private int progressPercent;
     private bool paused;
     private string? message;
     private DateTimeOffset lastFullScan;
@@ -33,7 +34,7 @@ public sealed class LiveFileIndex : IAsyncDisposable
     private int disposed;
     private readonly object startGate = new();
     public CompactFileIndex Snapshot => Volatile.Read(ref snapshot);
-    public IndexLiveStatus Status => new(Volatile.Read(ref scanning), Snapshot.SearchableCount, Interlocked.Read(ref fullScans), Interlocked.Read(ref batches), Interlocked.Read(ref errors), Volatile.Read(ref message), Volatile.Read(ref paused));
+    public IndexLiveStatus Status => new(Volatile.Read(ref scanning), Snapshot.SearchableCount, Interlocked.Read(ref fullScans), Interlocked.Read(ref batches), Interlocked.Read(ref errors), Volatile.Read(ref message), Volatile.Read(ref paused), Volatile.Read(ref progressPercent));
     public event EventHandler? Changed;
     public Task Completion => stopped.Task;
     public LiveFileIndex(IndexBuildOptions options, IndexSnapshotStore? store = null, IUserStateProvider? userState = null, TimeProvider? clock = null)
@@ -162,11 +163,11 @@ public sealed class LiveFileIndex : IAsyncDisposable
     }
     private void ScanAll()
     {
-        Pause(); Volatile.Write(ref scanning, true); Changed?.Invoke(this, EventArgs.Empty);
+        Pause(); Volatile.Write(ref progressPercent, 0); Volatile.Write(ref scanning, true); Changed?.Invoke(this, EventArgs.Empty);
         try
         {
             Watch(); // retry roots that were missing/inaccessible on an earlier pass
-            var built = new FileIndexBuilder().BuildInline(options, userState, stop.Token);
+            var built = new FileIndexBuilder().BuildInline(WithProgress(options), userState, stop.Token);
             Interlocked.Add(ref errors, built.SkippedErrors); Interlocked.Increment(ref fullScans);
             map = new(built.Index, userState, stop.Token); Publish(built.Index); lastFullScan = clock.GetUtcNow(); Persist();
         }
@@ -174,12 +175,12 @@ public sealed class LiveFileIndex : IAsyncDisposable
     }
     private void RescanRoot(string root)
     {
-        Pause(); Volatile.Write(ref scanning, true); Changed?.Invoke(this, EventArgs.Empty);
+        Pause(); Volatile.Write(ref progressPercent, 0); Volatile.Write(ref scanning, true); Changed?.Invoke(this, EventArgs.Empty);
         try
         {
         Watch(); // replace stale watcher handles before recovery enumeration begins
         Pause(); int before = map.FindPath(root); int parent = before >= 0 ? map.Record(before).Parent : -1;
-        var built = new FileIndexBuilder().BuildInline(options with { Roots = [root] }, userState, stop.Token);
+        var built = new FileIndexBuilder().BuildInline(WithProgress(options with { Roots = [root] }), userState, stop.Token);
         map.RemoveSubtree(before);
         var translation = new int[built.Index.Count];
         for (int id = 0; id < built.Index.Count; id++)
@@ -194,6 +195,15 @@ public sealed class LiveFileIndex : IAsyncDisposable
         }
         finally { Volatile.Write(ref scanning, false); Changed?.Invoke(this, EventArgs.Empty); }
     }
+    private IndexBuildOptions WithProgress(IndexBuildOptions value) => value with
+    {
+        Progress = update =>
+        {
+            value.Progress?.Invoke(update);
+            Volatile.Write(ref progressPercent, Math.Min(99, update.EstimatedPercent));
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    };
     private void CompactIfNeeded()
     {
         var current = Snapshot;
@@ -211,7 +221,12 @@ public sealed class LiveFileIndex : IAsyncDisposable
         }
         var value = compact.Build(); map = new(value, userState, stop.Token); Publish(value);
     }
-    private void Publish(CompactFileIndex value) { Volatile.Write(ref snapshot, value); Changed?.Invoke(this, EventArgs.Empty); }
+    private void Publish(CompactFileIndex value)
+    {
+        // Prepare numeric search orders on the gated background worker, before readers see this snapshot.
+        value.GetPathOrder(userState, stop.Token);
+        Volatile.Write(ref snapshot, value); Changed?.Invoke(this, EventArgs.Empty);
+    }
     private void Persist()
     {
         if (store is null) return;

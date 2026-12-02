@@ -126,9 +126,9 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - [x] Gizliyken UI timer/animasyon ve gereksiz transparency/shadow yok; v1 regresyon + UI/lifecycle testleri, build/test/commit.
 
 ## v2.4 — Ölçümler ve tam v2 bitişi
-- [ ] 500k/2M sentetik metadata: dizinleme, yükleme500k<1sn, bellek≤90/300MB; sorgu p95<30/120ms, üç terim/joker/regex ve gerçek disk tarama süresi.
-- [ ] Boşta60sn CPU ortalaması<%0,5; native öncelik ve fake tam ekran yaşam döngüsü; v1 50k içerik benchmark regresyonu yok.
-- [ ] README ve MANUEL-TEST v2, tüm ölçütlerin son denetimi, Release build + tam test, Türkçe commit; push yok.
+- [x] 500k/2M sentetik metadata: dizinleme, yükleme500k<1sn, bellek≤90/300MB; sorgu p95<30/120ms, üç terim/joker/regex ve gerçek disk tarama süresi.
+- [x] Boşta60sn CPU ortalaması<%0,5; native öncelik ve fake tam ekran yaşam döngüsü; v1 50k içerik benchmark regresyonu yok.
+- [x] README ve MANUEL-TEST v2, tüm ölçütlerin son denetimi, Release build + tam test, Türkçe commit; push yok.
 
 ## v2.3 doğrulama kaydı
 
@@ -136,6 +136,23 @@ Belleğe bütün dosyayı almak yerine StreamReader satır akışı seçildi; ç
 - Release build0uyarı/0hata (`work/v2-stage3-build.log`), v1 dahil tam Release test **144/144**,13,3723dakika (`work/v2-stage3-release-full.log`). Aynı50k/803.550.000bayt v1 ölçümü referans577,962070sn,paralel15,252336sn,37,8933×,aynı1000eşleşme; ilk Core542,36ms,UIkare643,23ms. Bu yüklü koşu mutlak regresyon yokluğunu kanıtlamaz; eşleştirilmiş karşılaştırma v2.4'te açık.
 - STA testlerinde100k sonuçta sanallaştırma/sınırlı satır önbelleği,inputheartbeat,eski sonucu bastırma,gizlenince iptal,içerik köprüsü ve fake kabuk eylemleri geçti. Bitmap incelemesinde saydam ad paneli zemini açık palete sabitlendi; güncel IndexV2 odaklı koşu99/99 geçti.
 - Gerçek gizli Release uygulaması80proje içi dosya ile60,0528701sn bekledi:15,625ms CPU,tek çekirdeğe göre%0,0260187; pencere görünmedi,kendi--quit komutuyla exit0. Ham kayıt `work/idle-app-b939a8dab3fd4042961f5e8c1cea2fc2/idle-results.json`. Büyük dizin belleği/gecikmesi bu kanıtla sağlanmış sayılmaz.
+
+## v2.4 durma kaydı — 2 Aralık 2026 (geçmiş)
+
+- Üç iyileştirme denemesi: sayısal yol/uzunluk sırası ve hazırlanmış literal eşleştirme; sorgu tamponlarının havuzlanması; kayıt/span erişim kopyalarının azaltılması. Son500k rapor/txt/İŞ p95 sırasıyla64,07/47,48/61,02ms;30ms sınırı geçilmedi. Üç denemede dur talimatı uyarınca yeni düzeltme/ölçüm başlatılmadı. Sonuçlar README'de; bu taş tamamlanmadı.
+- Son kaynakla performans dışı Release test145/145 geçti.500k dizin çalışma kümesi artışı79.597.568bayt/yükleme76,72ms hedef içindedir; bununla gecikme başarısı iddia edilmez. Sayısal cache/arama optimizasyonları ve benchmark projesi henüz commit edilmemiş çalışma ağacındadır.
+- Açık:500k p95,2M ölçümleri,gerçek disk süre raporu,v1 eşleştirilmiş50k regresyon karşılaştırması,güncel kaynakla son tam build/test ve tamamlanma denetimi. ABBA aracı `work/content-comparison/` altında derlendi; çalıştırılmadı. v2.3'ün c996a84 commit'i korunur; push yapılmadı.
+
+## v2.4 yeniden başlama ve son kabul — 2 Aralık 2026
+
+Yukarıdaki durma kaydı geçmiş koşuyu anlatır. Kullanıcı hedefi yeniden etkinleştirince çalışma sürdürüldü. Ayrı tanı koşusunda aynı500k literal tarama, kayıt sırasıyla7,17ms; sıralanmış ID üzerinden dağınık ad havuzu erişimiyle31,77ms medyan verdi. Sorgu kayıt/ad havuzunu sırayla tarayıp yalnız sayısal eşleşme bayraklarını önceden hazırlanmış sıraya yerleştirecek biçimde düzeltildi. Bütün sonuçlar korunur. Sayısal cache sırası snapshot hazırlamada hesaplanır ve sürüm2 ile saklanır; metadata güncellemesinde paylaşılır, eklemelerde yeni ID'ler birleştirilir.
+
+- 500k/2M tek terim en yüksek p95 **24,22/78,27ms**; sınırlar30/120ms. Dizin çalışma kümesi artışı **72,49/217,86MB**, sınırlar90/300MB.500k yükleme **99,08ms**, hedef<1sn. Üç terim/joker/regex,ilk sorgu,dizin hazırlama ve bellek yöntemleri/ham JSON yolları README'dedir. İlk sorgu43,56/142,37ms olduğu ayrıca belirtilir; p95 soğuk başlangıç garantisi değildir.
+- V1 aynı50k/803.550.000bayt fixture'da3×ABBA ile6eski+6yeni koşuda aynı1000dosya/encoding/satır/metin/span/bağlam kümelerini verdi. Eski medyan4,30639495sn,yeni4,3061504sn; ölçüm oynaklığı düzeyinde aynı performans. Ham sıralar ve assembly kimlikleri `work/content-comparison/results-20261202-110501-437bff06.json` içindedir; genel hızlanma iddiası yapılmaz.
+- Son durum çubuğu denetimiyle tarama yüzdesi eklendi; bilinmeyen toplam nedeniyle yaklaşık olarak etiketlenir. İşçi en çok250ms aralıkla olay üretir, boşta timer yoktur. Gözlemci IO hatası fataldir; aynı snapshot'ta yalnız durum değişince sorgu tekrar çalışmaz. İki regresyon RED→GREEN oldu;50k uyarısının durum yenilemesinde kaybolmaması ayrıca RED→GREEN doğrulandı. İlk fazdaki fazladan dispatcher beklemesi mevcut kuyruklu testte deadlock yaptı; yalnız kendi ProgressVerify testhost'u durduruldu, fazladan bekleme kaldırıldı, ilgili29test ve ardından tüm testler geçti. Bu yarım koşu başarı sayılmaz.
+- Son kaynakla **Release0uyarı/0hata**, varsayılan **dotnet test150/150**, atlanan yok, **3,3130dakika** (`work/v2-complete-build.log`, `work/v2-complete-tests.log`).20.045 gerçek girdide bütün DSL sorguları bağımsız referansla aynı; gerçek disk metadata taraması **19,046ms/5background işçisi**, fixture/referans dışında ölçüldü. V1 değişmemiş50k testi referans16,889661sn/paralel2,874190sn,5,8763× ve aynı1000eşleşme verdi; ilk Core664,03ms/gerçek WPF kare666,08ms.
+- Son Release uygulaması gerçek tepsi/hotkey/mutex ile yalnız80proje içi dosyada gizli başladı. Cache hazır+2sn sonrası **60,0096059sn** CPU sayacı artmadı: ölçülen%0,00<%0,5 (mutlak sıfır garantisi değildir). Kendi--quit sinyaliyle normal exit0. Bütün WPF süreci237,56MB; bu değer dizin artışıyla karıştırılmaz. Ham kayıt `work/idle-app-9655a142a79b48459ef116808b5be238/idle-results.json`.
+- Öncelik/native background mode,fake tam ekran durakla/devam,2sn watcher,bozuk/eski cache,50k içerik altkümesi,100k WPF sanallaştırma/input ve gizlenince iş bırakma testleri geçti. Güncel kaynak incelemesinde kritik/önemli kusur kalmadı. Gerçek oyun/DPI/kullanıcı OS etkileşimleri MANUEL-TEST'te işaretlenmeden bırakılır; otomatik/fake kanıt elle yapılmış gibi gösterilmez. Kaynaklar ve belgeler son Türkçe yerel commit ile kaydedilir; push yapılmaz. Kullanıcının mevcut harici ikon ayarı commit dışındadır.
 
 ## v2.1 tasarım kararları
 Adlar tek UTF-16 char havuzuna kopyalanır; kayıt başına string/nesne yoktur. Root prefix yalnız root kaydında bulunur, dosya yolları parent zincirinden yazılır. Geçici çalışma kuyruğu yalnız dizin ID'leri taşır. Native enum doğrudan span'ı havuza kopyalar; FileInfo/DirectoryInfo veya dosya başına tam yol üretilmez. Sorgular immutable snapshot üstünde kilitsiz okur; yol yalnız yol filtresi/sıralaması ya da çağıran istediğinde scratch buffer/string olarak üretilir. UI/kalıcılık/izleyici bu taşta başlatılmaz.
