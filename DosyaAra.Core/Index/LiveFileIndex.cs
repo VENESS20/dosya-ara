@@ -92,6 +92,7 @@ public sealed class LiveFileIndex : IAsyncDisposable
     }
     private void Run()
     {
+        Exception? fatal = null;
         try
         {
             using var priority = new BackgroundPriority(options.WorkerStarted);
@@ -136,29 +137,33 @@ public sealed class LiveFileIndex : IAsyncDisposable
             SaveOnExit();
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { ready.TrySetCanceled(stop.Token); }
-        catch (Exception e) { Volatile.Write(ref message, e.Message); ready.TrySetException(e); stopped.TrySetException(e); }
+        catch (Exception e) { fatal = e; Volatile.Write(ref message, e.Message); ready.TrySetException(e); }
         finally
         {
             foreach (var watcher in watchers.Values) watcher.Dispose();
-            stopped.TrySetResult();
+            watchers.Clear();
+            if (fatal is not null) stopped.TrySetException(fatal);
+            else stopped.TrySetResult();
         }
     }
     private void Watch()
     {
         foreach (string root in options.Roots)
         {
+            FileSystemWatcher? watcher = null;
             try
             {
                 if (!SafeDirectory(root)) continue;
-                var watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 16 * 1024 };
+                watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 16 * 1024 };
                 watcher.Created += (_, e) => Enqueue(root, e.FullPath); watcher.Changed += (_, e) => Enqueue(root, e.FullPath); watcher.Deleted += (_, e) => Enqueue(root, e.FullPath);
                 watcher.Renamed += (_, e) => { Enqueue(root, e.OldFullPath); Enqueue(root, e.FullPath); };
                 watcher.Error += (_, _) => { overflows.TryAdd(root, 0); Signal(); };
                 watcher.EnableRaisingEvents = true;
                 if (watchers.Remove(root, out var old)) old.Dispose();
                 watchers[root] = watcher;
+                watcher = null;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Error(e); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { watcher?.Dispose(); Error(e); }
         }
     }
     private void ScanAll()
@@ -333,9 +338,15 @@ public sealed class LiveFileIndex : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        bool started;
+        lock (startGate)
+        {
+            if (disposed != 0) return;
+            Volatile.Write(ref disposed, 1);
+            started = worker is not null;
+        }
         stop.Cancel(); wake.Set();
-        if (worker is not null) try { await stopped.Task.ConfigureAwait(false); } finally { wake.Dispose(); stop.Dispose(); }
+        if (started) try { await stopped.Task.ConfigureAwait(false); } finally { wake.Dispose(); stop.Dispose(); }
         else { wake.Dispose(); stop.Dispose(); }
     }
 }

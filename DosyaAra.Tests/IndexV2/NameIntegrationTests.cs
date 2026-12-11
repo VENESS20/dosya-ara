@@ -65,8 +65,9 @@ public sealed class NameIntegrationTests
         var store = new SettingsStore(fixture.Root); var loaded = store.Load();
         Assert.Null(store.Warning); Assert.True(loaded.DefaultNameMode); Assert.False(loaded.StartWithWindows); Assert.Null(loaded.IndexRoots);
         Assert.Equal("Ctrl+Alt+Space", loaded.Hotkey);
-        store.Save(loaded with { IndexRoots = [fixture.Root, @"\\server\share", "relative"], Hotkey = "invalid", Query = loaded.Query with { ExplicitFiles = [Path.Combine(fixture.Root, "selected.txt")] } });
+        store.Save(loaded with { IndexRoots = [fixture.Root, @"\\server\share", "relative"], IndexExclusions = [".git", "\\", "/"], Hotkey = "invalid", Query = loaded.Query with { ExplicitFiles = [Path.Combine(fixture.Root, "selected.txt")] } });
         var again = store.Load(); Assert.Equal(new[] { fixture.Root }, again.IndexRoots);
+        Assert.Equal(new[] { ".git" }, again.IndexExclusions);
         Assert.Null(again.Query.ExplicitFiles); Assert.Equal("Ctrl+Alt+Space", again.Hotkey);
     }
 

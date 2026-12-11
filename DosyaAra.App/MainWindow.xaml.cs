@@ -116,7 +116,7 @@ public partial class MainWindow : Window
     {
         initial = settings; Model.Restore(settings.Query);
         if (NameModel is not null) { NameModel.Query = settings.NameQuery; SelectNameMode(settings.DefaultNameMode); }
-        foreach (var recent in settings.Recent) Recent.Add(recent);
+        Recent.Clear(); foreach (var recent in settings.Recent) Recent.Add(recent);
         var area = SystemParameters.WorkArea;
         Width = Math.Max(MinWidth, Math.Min(settings.Width, area.Width)); Height = Math.Max(MinHeight, Math.Min(settings.Height, area.Height));
         if (settings.Left is { } left && settings.Top is { } top && new Rect(left, top, Width, Height).IntersectsWith(new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight))) { Left = left; Top = top; }

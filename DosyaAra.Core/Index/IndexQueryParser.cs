@@ -27,7 +27,7 @@ public static class IndexQueryParser
             string raw = negate ? token[1..] : token;
             if (raw.Length == 0) throw new IndexQueryException("Dışlama işaretinden sonra terim gerekli.");
             int colon = raw.IndexOf(':');
-            string field = colon < 0 ? "" : raw[..colon].ToLowerInvariant();
+            string field = colon < 0 ? "" : raw[..colon].Replace('İ', 'i').Replace('ı', 'i').ToLowerInvariant();
             string value = colon < 0 ? raw : raw[(colon + 1)..];
             if (value.Length == 0 && field is not ("klasor" or "dosya"))
                 throw new IndexQueryException("Boş arama değeri: " + field);

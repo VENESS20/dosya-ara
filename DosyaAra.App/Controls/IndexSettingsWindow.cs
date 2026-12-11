@@ -43,8 +43,11 @@ public sealed class IndexSettingsWindow : Window
         {
             string[] selected = roots.Text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).ToArray();
             if (selected.Length > 128 || selected.Any(p => p.StartsWith(@"\\") || new DriveInfo(Path.GetPathRoot(p)!).DriveType == DriveType.Network)) throw new ArgumentException("En çok 128 yerel kök seçin; ağ yolları desteklenmez.");
+            string[] excluded = excludes.Text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (excluded.Any(e => string.IsNullOrWhiteSpace(e.Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar))))
+                throw new ArgumentException("Geçersiz boş dışlama kalıbı.");
             if (!HotkeyGesture.TryParse(hotkey.Text, out var gesture)) throw new ArgumentException("Kısayolu Ctrl+Alt+Space biçiminde yazın.");
-            Result = initial with { IndexRoots = selected, IndexExclusions = excludes.Text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), DefaultNameMode = nameMode.IsChecked == true, Hotkey = gesture.ToString(), StartWithWindows = startup.IsChecked == true };
+            Result = initial with { IndexRoots = selected, IndexExclusions = excluded, DefaultNameMode = nameMode.IsChecked == true, Hotkey = gesture.ToString(), StartWithWindows = startup.IsChecked == true };
             DialogResult = true;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { error.Text = ex.Message; }

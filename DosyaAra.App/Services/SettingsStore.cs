@@ -96,7 +96,7 @@ public sealed class SettingsStore(string directory)
         Top = value.Top is { } top && double.IsFinite(top) ? top : null,
         Query = CleanQuery(value.Query),
         IndexRoots = value.IndexRoots?.Where(IsLocalIndexRoot).Take(128).Select(Path.GetFullPath).ToArray(),
-        IndexExclusions = (value.IndexExclusions ?? ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"]).Where(p => !string.IsNullOrWhiteSpace(p)).Take(128).ToArray(),
+        IndexExclusions = (value.IndexExclusions ?? ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"]).Where(p => !string.IsNullOrWhiteSpace(p?.Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar))).Take(128).ToArray(),
         Hotkey = HotkeyGesture.TryParse(value.Hotkey, out var gesture) ? gesture.ToString() : "Ctrl+Alt+Space",
         NameQuery = value.NameQuery is { Length: <= 8192 } nameQuery ? nameQuery : "",
         Recent = (value.Recent ?? []).Where(item => item is not null).Take(12).Select(item => item with { Options = CleanQuery(item.Options) }).ToArray()

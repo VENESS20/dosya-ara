@@ -24,7 +24,7 @@ public sealed class WindowsFileActions : IFileActions
         path = ShellPath(path);
         var entry = new WindowsSearchFileSystem().GetEntry(path, default);
         if (entry.IsLink || entry.IsDirectory && !allowDirectory) throw new IOException("Gerçek bir dosya seçin; bağlantılar açılmaz.");
-        if (allowDirectory && path.AsSpan(2).Contains(':')) throw new IOException("Alternatif veri akışı kabuğa gönderilmez.");
+        if (allowDirectory && (entry.FullPath.AsSpan(2).Contains(':') || (path.Length > 2 && path.AsSpan(2).Contains(':')))) throw new IOException("Alternatif veri akışı kabuğa gönderilmez.");
         if (forOpen && !entry.IsDirectory && new[] { ".exe", ".com", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".msi", ".msp", ".scr", ".cpl", ".reg", ".lnk", ".url", ".hta" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             throw new IOException("Çalıştırılabilir dosya ve betikler bu menüden başlatılmaz.");
         return path;

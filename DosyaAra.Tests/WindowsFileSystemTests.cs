@@ -77,6 +77,14 @@ public sealed class WindowsFileSystemTests
         var result = await new SearchEngine(new DeletedFileSystem(gone)).SearchAsync(new() { Roots = [tree.Root], ContentPattern = "needle" });
         Assert.EndsWith("safe", Assert.Single(result.Files).FullPath); Assert.Equal(1, result.Progress.Errors); Assert.Equal(gone, Assert.Single(result.Issues).Path);
     }
+
+    [Fact]
+    public void Session_open_read_on_drive_root_throws_io_exception_instead_of_argument_null()
+    {
+        using var session = new WindowsSearchFileSystem().CreateSearchSession();
+        var root = Path.GetPathRoot(Environment.CurrentDirectory)!;
+        Assert.Throws<IOException>(() => session.OpenRead(root, default));
+    }
     private sealed class DeletedFileSystem(string gone) : ISearchFileSystem
     {
         private readonly WindowsSearchFileSystem inner = new();

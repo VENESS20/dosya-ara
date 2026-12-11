@@ -140,7 +140,9 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     public Task SearchNowAsync() { CancelPending(); return disposed || !visible ? Task.CompletedTask : RunAsync(0); }
     private async Task RunAsync(int delay)
     {
-        var owner = new CancellationTokenSource(); Interlocked.Exchange(ref pending, owner);
+        var owner = new CancellationTokenSource();
+        var replaced = Interlocked.Exchange(ref pending, owner);
+        try { replaced?.Cancel(); } catch (ObjectDisposedException) { }
         var token = owner.Token; long run = Volatile.Read(ref generation);
         string text = query; var ordering = sort; bool reverse = descending;
         try

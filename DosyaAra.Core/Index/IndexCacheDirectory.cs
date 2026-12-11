@@ -23,7 +23,7 @@ internal sealed class IndexCacheDirectory : IDisposable
             foreach (string part in path[3..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
             {
                 token.ThrowIfCancellationRequested(); ValidateName(part);
-                handles.Add(Open(part, Leaf.DangerousGetHandle(), directory: true, create, write: false));
+                handles.Add(OpenRelative(part, directory: true, create, write: false));
             }
         }
         catch { Dispose(); throw; }
@@ -36,12 +36,23 @@ internal sealed class IndexCacheDirectory : IDisposable
     internal FileStream Read(string name)
     {
         ValidateName(name);
-        return new FileStream(Open(name, Leaf.DangerousGetHandle(), false, false, false), FileAccess.Read, 65536, false);
+        return new FileStream(OpenRelative(name, false, false, false), FileAccess.Read, 65536, false);
     }
     internal FileStream Create(string name)
     {
         ValidateName(name);
-        return new FileStream(Open(name, Leaf.DangerousGetHandle(), false, true, true), FileAccess.ReadWrite, 65536, false);
+        return new FileStream(OpenRelative(name, false, true, true), FileAccess.ReadWrite, 65536, false);
+    }
+    private SafeFileHandle OpenRelative(string name, bool directory, bool create, bool write)
+    {
+        var parent = Leaf;
+        bool added = false;
+        try
+        {
+            parent.DangerousAddRef(ref added);
+            return Open(name, parent.DangerousGetHandle(), directory, create, write);
+        }
+        finally { if (added) parent.DangerousRelease(); }
     }
     internal void Replace(SafeFileHandle source, string name)
     {
@@ -50,17 +61,19 @@ internal sealed class IndexCacheDirectory : IDisposable
         int rootOffset = IntPtr.Size == 8 ? 8 : 4, lengthOffset = rootOffset + IntPtr.Size, nameOffset = lengthOffset + 4;
         byte[] nameBytes = Encoding.Unicode.GetBytes(name);
         IntPtr memory = Marshal.AllocHGlobal(nameOffset + nameBytes.Length);
+        var parent = Leaf;
+        bool added = false;
         try
         {
+            parent.DangerousAddRef(ref added);
             Marshal.Copy(new byte[nameOffset], 0, memory, nameOffset);
             // REPLACE_IF_EXISTS | POSIX_SEMANTICS: existing readers retain their old file handle.
-            Marshal.WriteInt32(memory, 3); Marshal.WriteIntPtr(memory, rootOffset, Leaf.DangerousGetHandle());
+            Marshal.WriteInt32(memory, 3); Marshal.WriteIntPtr(memory, rootOffset, parent.DangerousGetHandle());
             Marshal.WriteInt32(memory, lengthOffset, nameBytes.Length); Marshal.Copy(nameBytes, 0, memory + nameOffset, nameBytes.Length);
             int status = NtSetInformationFile(source, out _, memory, (uint)(nameOffset + nameBytes.Length), 65); // FileRenameInformationEx
             if (status < 0) throw Error((int)RtlNtStatusToDosError(status));
-            GC.KeepAlive(Leaf);
         }
-        finally { Marshal.FreeHGlobal(memory); }
+        finally { if (added) parent.DangerousRelease(); Marshal.FreeHGlobal(memory); }
     }
     internal static void RemoveOwnedTemporary(SafeFileHandle file)
     {

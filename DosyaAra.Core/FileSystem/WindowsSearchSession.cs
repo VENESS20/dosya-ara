@@ -26,7 +26,8 @@ public sealed partial class WindowsSearchFileSystem
         public Stream OpenRead(string path, CancellationToken token)
         {
             path = Prepare(path, token);
-            using var parent = Borrow(Path.GetDirectoryName(path)!, token);
+            var parentPath = Path.GetDirectoryName(path);
+            using var parent = parentPath is null ? null : Borrow(parentPath, token);
             var handle = Open(path, 0x80000000, directory: false);
             try { token.ThrowIfCancellationRequested(); return new FileStream(handle, FileAccess.Read, 16384, isAsync: false); }
             catch { handle.Dispose(); throw; }

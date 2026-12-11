@@ -104,4 +104,14 @@ public sealed class IndexEdgeTests
             Assert.Equal(new[] { "end", "start" }, new IndexSearchEngine().Search(index, query, IndexSort.Name).Ids.Select(i => index.GetName(i).ToString()));
         }
     }
+
+    [Theory]
+    [InlineData("SİZE:>1kb")]
+    [InlineData("Sıze:0..10")]
+    [InlineData("SIZE:=0")]
+    public void Query_field_names_accept_turkish_i_casing(string text)
+    {
+        Assert.True(IndexQueryParser.TryParse(text, out var query, out var error));
+        Assert.NotNull(query); Assert.Null(error);
+    }
 }

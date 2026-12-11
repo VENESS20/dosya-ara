@@ -81,6 +81,21 @@ public sealed class LiveIndexTests
     }
 
     [Fact]
+    public async Task Concurrent_start_and_dispose_completes_cleanly_without_disposed_worker_crash()
+    {
+        using var fixture = new IndexFixture();
+        for (int i = 0; i < 10; i++)
+        {
+            var live = new LiveFileIndex(new() { Roots = [fixture.Root] }, userState: new User());
+            var start = Task.Run(() => live.StartAsync());
+            var dispose = Task.Run(() => live.DisposeAsync().AsTask());
+            await dispose.WaitAsync(TimeSpan.FromSeconds(5));
+            try { await start.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
+        }
+    }
+
+    [Fact]
     public async Task Real_watcher_create_change_rename_move_delete_are_consistent_within_two_seconds()
     {
         using var fixture = new IndexFixture();

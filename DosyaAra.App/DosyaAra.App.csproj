@@ -2,4 +2,7 @@
   <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><ApplicationIcon>Assets/DosyaAra.ico</ApplicationIcon></PropertyGroup>
   <ItemGroup><Using Remove="System.Windows.Forms"/><Using Remove="System.Drawing"/><EmbeddedResource Include="Assets/DosyaAra.ico" LogicalName="DosyaAra.App.Assets.DosyaAra.ico"/></ItemGroup>
   <ItemGroup><ProjectReference Include="../DosyaAra.Core/DosyaAra.Core.csproj"/></ItemGroup>
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)\..\..\ikonlar\dosya-ara.ico')">
+    <ApplicationIcon>$(MSBuildProjectDirectory)\..\..\ikonlar\dosya-ara.ico</ApplicationIcon>
+  </PropertyGroup>
 </Project>
