@@ -21,7 +21,7 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e); ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        base.OnStartup(e); OrtakTema.Tema.Kur(this, vurguAcik: "#0B6FB5", vurguKoyu: "#5CBEFF"); ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try
         {
             var dispatcher = new WpfUiDispatcher(Dispatcher);

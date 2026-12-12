@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     public MainWindow() : this(null) { }
     public MainWindow(MainViewModel? model)
     {
-        InitializeComponent();
+        InitializeComponent(); OrtakTema.Tema.EkranaSigdir(this);
         Model = model ?? new(new WindowsSearchFileSystem(), new WindowsFileActions(), new WpfUiDispatcher(Dispatcher));
         DataContext = Model; RecentList.ItemsSource = Recent;
         Model.FileAdded += (_, _) =>
@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         };
         IsVisibleChanged += (_, _) => { if (IsVisible) foregroundSuspended = false; UpdateForegroundActivity(); };
         StateChanged += (_, _) => UpdateForegroundActivity();
-        Model.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainViewModel.IsSearching) or "") UpdateForegroundActivity(); };
+        Model.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainViewModel.IsSearching) or "") UpdateForegroundActivity(); if (e.PropertyName is nameof(MainViewModel.ResultSummary) or "") UpdateRadar(); };
     }
     public void ConfigureNameMode(NameSearchViewModel names, bool defaultNameMode = true,
         Action<IReadOnlyList<string>>? copyPaths = null, Action<IReadOnlyList<string>>? dragPaths = null)
@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         names.FileScopeRequested += (_, paths) => Run(() => { Model.SetExplicitFiles(paths); SelectNameMode(false); ContentInput.Focus(); });
         names.ClipboardRequested += (_, paths) => Run(() => copyNamePaths(paths));
         names.DragRequested += (_, paths) => Run(() => dragNamePaths(paths));
+        names.PropertyChanged += (_, e) => { if (ReferenceEquals(names, NameModel) && e.PropertyName is nameof(NameSearchViewModel.IsIndexing) or nameof(NameSearchViewModel.Results) or "" or null) UpdateRadar(); };
         SelectNameMode(defaultNameMode);
     }
     private static string[] ValidateNamePaths(IReadOnlyList<string> paths)
@@ -82,7 +83,7 @@ public partial class MainWindow : Window
         foregroundSuspended = true;
         Model.Cancel(); if (NameModel is not null) NameModel.IsVisible = false;
         CompositionTarget.Rendering -= FrameRendered; waitingForFrame = false;
-        ContentProgress.IsIndeterminate = false;
+        ContentProgress.IsIndeterminate = false; SearchRadar.Calisiyor = false;
     }
     private void UpdateForegroundActivity()
     {
@@ -90,7 +91,15 @@ public partial class MainWindow : Window
         bool foreground = !foregroundSuspended && IsVisible && WindowState != WindowState.Minimized;
         NameModel.IsVisible = foreground && NameModeButton.IsChecked == true;
         ContentProgress.IsIndeterminate = foreground && ContentModeButton.IsChecked == true && Model.IsSearching;
+        UpdateRadar();
         if (!foreground) { CompositionTarget.Rendering -= FrameRendered; waitingForFrame = false; }
+    }
+    private void UpdateRadar()
+    {
+        if (NameModel is null) return;
+        bool foreground = !foregroundSuspended && IsVisible && WindowState != WindowState.Minimized;
+        SearchRadar.Calisiyor = foreground && (NameModeButton.IsChecked == true ? NameModel.IsIndexing : Model.IsSearching);
+        SearchRadar.Bulunan = NameModeButton.IsChecked == true ? NameModel.Query.Length == 0 ? 0 : NameModel.Results?.Count ?? 0 : Model.Results.Count;
     }
     public void SetDesktopWarning(string? warning) => DesktopWarning.Text = warning ?? "";
     public void SetPreferences(WindowSettings preferences) { initial = preferences; SaveSettings(); }
@@ -168,7 +177,8 @@ public partial class MainWindow : Window
         grid.Columns.Add(new DataGridTextColumn { Header = "Yol", Binding = new System.Windows.Data.Binding("Path"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         grid.Columns.Add(new DataGridTextColumn { Header = "Tür", Binding = new System.Windows.Data.Binding("Kind"), Width = 110 });
         grid.Columns.Add(new DataGridTextColumn { Header = "Açıklama", Binding = new System.Windows.Data.Binding("Message"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        new Window { Owner = this, Title = $"Atlanan girdiler ({Model.Issues.Count:N0})", Content = grid, Width = 950, Height = 500, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
+        var window = new Window { Owner = this, Title = $"Atlanan girdiler ({Model.Issues.Count:N0})", Content = grid, Width = 950, Height = 500, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        window.SetResourceReference(StyleProperty, "T.Pencere"); window.ShowDialog();
     }
     private void WindowClosing(object? sender, CancelEventArgs e)
     {

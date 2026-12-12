@@ -118,6 +118,7 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     public NameResultCollection? Results { get; private set; }
     public string Status { get; private set; } = "Ad veya sorgu yazın.";
     public string? Error { get; private set; }
+    public bool IsIndexing { get; private set; }
     public event EventHandler<IReadOnlyList<string>>? FileScopeRequested;
     public event EventHandler<IReadOnlyList<string>>? DragRequested;
     public event EventHandler<IReadOnlyList<string>>? ClipboardRequested;
@@ -181,6 +182,8 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         string indexStatus = state?.IsPaused == true ? "duraklatıldı" : state?.IsScanning == true ? $"taranıyor yaklaşık %{state.ProgressPercent}" : "güncel";
         Status = Error ?? statusNotice ?? $"{observedSnapshot.SearchableCount:N0} öğe • {indexStatus} • {Results?.Count ?? 0:N0} sonuç • {searchMilliseconds:F0} ms";
         Notify(nameof(Status));
+        bool indexing = state is { IsScanning: true, IsPaused: false };
+        if (indexing != IsIndexing) { IsIndexing = indexing; Notify(nameof(IsIndexing)); }
     }
     private Task PublishAsync(Action action)
     {
