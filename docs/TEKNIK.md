@@ -1,6 +1,6 @@
 # DosyaAra — teknik notlar ve ölçümler
 
-Kısa tanıtım ve kullanım [README](../README.md) dosyasındadır. En güncel hız ölçümleri bu belgenin sonundaki "Hız çalışması" bölümündedir; önceki bölümler o günkü sürümün kaydıdır.
+Kısa tanıtım ve kullanım [README](../README.tr.md) dosyasındadır. En güncel hız ölçümleri bu belgenin sonundaki "Hız çalışması" bölümündedir; önceki bölümler o günkü sürümün kaydıdır.
 
 Windows için salt okunur dosya adı ve içerik araması. Birden çok klasör, joker ad kalıpları, düz metin/regex, tür-boyut-tarih süzgeçleri, canlı sonuç ağacı ve vurgulu bağlam önizlemesi sunar. Arayüz, renkler ve belge/büyüteç simgesi bu projeye aittir. [Şartname](SPEC.md), [kilometre taşları](PLAN.md), [manuel kontroller](MANUEL-TEST.md).
 
