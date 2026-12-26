@@ -88,3 +88,7 @@ dotnet test -c Release
 ```
 
 `DosyaAra.Core` dizin ve arama motorudur, dış paket kullanmaz. `DosyaAra.App` WPF arayüzü, `DosyaAra.Tests` testler, `DosyaAra.Benchmarks` hız ölçümüdür. Tasarım kararları [SPEC-V2](docs/SPEC-V2.md) ve [PLAN](docs/PLAN.md) içindedir.
+
+## Lisans
+
+[MIT](LICENSE)

@@ -90,3 +90,7 @@ dotnet test -c Release
 ```
 
 `DosyaAra.Core` is the index and search engine and uses no external packages. `DosyaAra.App` is the WPF interface, `DosyaAra.Tests` holds the tests, and `DosyaAra.Benchmarks` measures speed. Design notes are in [SPEC-V2](docs/SPEC-V2.md) and [PLAN](docs/PLAN.md) (in Turkish).
+
+## License
+
+[MIT](LICENSE)
