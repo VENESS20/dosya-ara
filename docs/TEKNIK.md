@@ -181,7 +181,7 @@ Aynı tam koşuda değişmemiş v1 benchmark'ı50.000 dosya/803.550.000baytta ba
 | Değişiklikten sonra dizini yayımlama | — | 640–700 ms | 37–81 ms |
 | Kayıtlı dizini yükleme | — | 2.077 ms | 1.257–1.629 ms |
 
-Aynı diskin ilk taraması: önceki sürüm 55 saniyede 162.157 girdiye ulaştı, yeni sürüm 75 saniyede 2.043.806 girdiye (yaklaşık %92). Bu sayılar disk önbelleği kısmen doluyken alındı. Bilgisayar yoğunken yapılan başka bir ölçümde tarama 200 saniyede %98'e geldi; ilk tarama süresi makinenin o anki yüküne çok bağlıdır.
+Aynı diskin ilk taraması: önceki sürüm 55 saniyede 162.157 girdiye ulaştı, yeni sürüm 75 saniyede 2.043.806 girdiye (yaklaşık %92). Bu sayılar disk önbelleği kısmen doluyken alındı. Bilgisayar yoğunken yapılan başka bir ölçümde tarama 200 saniyede %98'e geldi; ilk tarama süresi makinenin o anki yüküne çok bağlıdır. Kurulan uygulamada kayıtlı dizinle açılıştan sonraki tam tarama, 2.438.006 girdiyle 68 saniyede tamamlandı; arama bu sırada da çalıştı.
 
 İçerik arama testi (50.000 dosya, 803.550.000 bayt): bağımsız referansla aynı 1.000 eşleşme. Yoğun makinede referans 1.153,3 sn, paralel 81,7 sn (14,1×).
 
@@ -192,6 +192,8 @@ Ne değişti:
 - Az sonuçta yalnız eşleşmeler, çok sonuçta hazır yol/uzunluk sırası kullanılır. Büyük sıralamalar paralel birleştirmelidir.
 - Yeni dosyalar hazır sıraya eklenir; sıra her değişiklikte baştan kurulmaz.
 - Tarama her klasörü bir kez açar ve girdileri toplu ekler. Olay kuyruğu dosya yerine klasör tutar; önceki sürüm yoğun diskte kuyruk taşması nedeniyle arka arkaya tam tarama yapabiliyordu.
+- Taramadan sonraki ilk değişikliklerde yol sırası artık baştan kurulmaz. Önceki sürüm bunu 2,4 milyon girdide her güncellemede yaklaşık 32 saniyede yapıyor ve bir çekirdeği sürekli meşgul ediyordu; şimdi 20–97 ms sürer.
+- .NET çöp toplayıcısı, onu başlatan iş parçacığını arka plan önceliğinden normale çıkarıyordu; işçiler önceliklerini her duraklama denetiminde yeniler.
 - Tuş vuruşundan sonra bekleme 100 ms yerine 15 ms'dir. Arka plandaki dosya değişiklikleri süren aramayı baştan başlatmaz; liste yenilenirken kaydırma ve seçim korunur.
 
 Doğruluk: eski ve yeni motorun sıralı sonuç kimlikleri gerçek dizinde 206 sorgu/sıralama birleşiminde birebir aynı çıktı. Ayrıca 20.045 gerçek girdilik bağımsız referans testi ve her düz metin türü için ayrı bir karşılaştırma testi vardır.

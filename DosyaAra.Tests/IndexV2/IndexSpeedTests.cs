@@ -165,6 +165,49 @@ public sealed class IndexSpeedTests
         Assert.True(await Eventually(() => !ReferenceEquals(before, model.Results)));
         Assert.Equal(rows[0].Path, model.Results![Assert.Single(model.Results.PositionsOf(rows))].Path);
     }
+    [Fact]
+    public void Update_after_a_scan_extends_the_order_even_when_the_builder_was_created_first()
+    {
+        var first = NameViewModelTests.Snapshot(60_000);
+        var edit = new IndexSnapshotBuilder(first); // the live index creates its builder before the order exists
+        first.PrepareSearch();
+        for (int round = 0; round < 3; round++)
+        {
+            edit.Add(0, $"yeni-{round}.txt", 1, DateTime.UtcNow); var next = edit.Build(); edit = new(next);
+            var checks = new CountingState(); next.PrepareSearch(userState: checks);
+            Assert.InRange(checks.Calls, 1, 400); // a full rebuild compares every entry and checks about a thousand times
+        }
+    }
+    private sealed class CountingState : IUserStateProvider
+    { internal int Calls; public bool ShouldPauseBackgroundWork { get { Interlocked.Increment(ref Calls); return false; } } }
+
+    [Fact]
+    public async Task Garbage_collection_does_not_leave_the_background_worker_at_normal_priority()
+    {
+        using var tree = new TempTree(); var state = new CollectingState();
+        await using var live = new LiveFileIndex(new() { Roots = [tree.Root] }, userState: state);
+        await live.StartAsync(); File.WriteAllText(Path.Combine(tree.Root, "yeni.txt"), "x");
+        Assert.True(await Eventually(() => live.Status.UpdateBatches > 0));
+        Assert.True(state.Collections > 0); Assert.NotEmpty(state.Levels);
+        // -1 is the below-normal level of the fast first scan, -4 is background mode afterwards; 0 would be normal.
+        Assert.All(state.Levels, level => Assert.True(level is -1 or -4, "level " + level)); Assert.Equal(-4, state.Levels.Last());
+    }
+    private sealed class CollectingState : IUserStateProvider
+    {
+        internal int Collections; internal readonly System.Collections.Concurrent.ConcurrentQueue<int> Levels = new();
+        public bool ShouldPauseBackgroundWork
+        {
+            get
+            {
+                if (Thread.CurrentThread.Name != "DosyaAra canlı dizin") return false;
+                int level = GetThreadPriority(GetCurrentThread()); Levels.Enqueue(level);
+                if (level == -4 && Collections < 20) { GC.Collect(0); Collections++; }
+                return false;
+            }
+        }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern int GetThreadPriority(IntPtr thread);
+    }
     private static async Task<bool> Eventually(Func<bool> condition)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

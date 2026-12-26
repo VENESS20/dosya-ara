@@ -93,7 +93,7 @@ public sealed class FileIndexBuilder
         }
         private void WaitForUser()
         {
-            abort.Token.ThrowIfCancellationRequested();
+            abort.Token.ThrowIfCancellationRequested(); BackgroundPriority.Renew();
             while (userState.ShouldPauseBackgroundWork)
             {
                 if (abort.Token.WaitHandle.WaitOne(100)) abort.Token.ThrowIfCancellationRequested();

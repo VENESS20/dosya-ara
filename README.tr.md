@@ -37,7 +37,7 @@ dotnet build DosyaAra.App -c Release
 .\DosyaAra.App\bin\Release\net8.0-windows\DosyaAra.App.exe
 ```
 
-İlk açılışta tüm yerel diskler taranır; pencere bu sırada da kullanılabilir. Dizin diske kaydedilir ve sonraki açılışlarda hemen hazır olur.
+İlk açılışta tüm yerel diskler taranır; pencere bu sırada da kullanılabilir. 2,4 milyon dosya ve klasörün taranması yukarıdaki bilgisayarda yaklaşık bir dakika sürdü; yavaş veya yoğun diskte daha uzun sürer. Dizin diske kaydedilir ve sonraki açılışlarda hemen hazır olur.
 
 ## Kullanım
 

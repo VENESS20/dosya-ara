@@ -43,7 +43,7 @@ public sealed class CompactFileIndex
         if (cached is not null && ReferenceEquals(cached, other.CachedPathOrder)) total += cached.StorageBytes;
         return total;
     }
-    public void PrepareSearch(CancellationToken token = default) => GetPathOrder(null, token, Environment.ProcessorCount);
+    public void PrepareSearch(CancellationToken token = default, IUserStateProvider? userState = null) => GetPathOrder(userState, token, Environment.ProcessorCount);
     internal IndexPathOrder GetPathOrder(IUserStateProvider? state, CancellationToken token, int workers = 1)
     {
         BackgroundGate.Wait(state, token);
@@ -234,7 +234,8 @@ public sealed class IndexSnapshotBuilder
     private readonly HashSet<int> ownedRecords = new(), ownedNames = new();
     private int count, chars, lastNameUsed, searchable, deleted;
     private bool sealedSnapshot;
-    private readonly IndexPathOrder? previousPathOrder;
+    /// <summary>Read at Build: the basis often gets its order only after this builder was created.</summary>
+    private readonly CompactFileIndex? basis;
     private readonly object lineage;
     private readonly object gate = new();
     public IndexSnapshotBuilder() { records = new(); names = new(); lineage = new(); }
@@ -244,7 +245,7 @@ public sealed class IndexSnapshotBuilder
         records = new(basis.RecordBlocks); names = new(basis.NameBlocks);
         (count, chars, lastNameUsed, searchable) = (basis.Count, basis.NameCharacterCount, basis.LastNameUsed, basis.SearchableCount);
         deleted = basis.DeletedCount;
-        previousPathOrder = basis.CachedPathOrder; lineage = basis.Lineage;
+        this.basis = basis; lineage = basis.Lineage;
     }
     internal int Count => Volatile.Read(ref count);
     internal IndexRecord Record(int id) => (uint)id < (uint)count ? records[id >> CompactFileIndex.RecordShift][id & (CompactFileIndex.RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
@@ -337,6 +338,6 @@ public sealed class IndexSnapshotBuilder
     }
     public CompactFileIndex Build()
     {
-        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted, previousPathOrder) { Lineage = lineage }; }
+        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted, basis?.CachedPathOrder) { Lineage = lineage }; }
     }
 }

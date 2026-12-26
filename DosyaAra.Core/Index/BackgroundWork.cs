@@ -13,7 +13,7 @@ internal static class BackgroundGate
 {
     internal static void Wait(IUserStateProvider? provider, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        token.ThrowIfCancellationRequested(); BackgroundPriority.Renew();
         if (provider is null) return;
         while (provider.ShouldPauseBackgroundWork)
             if (token.WaitHandle.WaitOne(100)) token.ThrowIfCancellationRequested();
@@ -89,6 +89,21 @@ internal sealed class BackgroundPriority : IDisposable
         catch { Dispose(); throw; }
     }
     public void Dispose() { if (disposed) return; disposed = true; depth--; if (native) { throttled = false; Native.SetThreadPriority(Native.GetCurrentThread(), 0x20000); } }
+    /// <summary>
+    /// A garbage collection started by this thread leaves it at normal priority: the runtime cannot restore the
+    /// special background level. Workers therefore renew their level at every pause check.
+    /// </summary>
+    internal static void Renew()
+    {
+        if (depth == 0 || !OperatingSystem.IsWindows()) return;
+        int level = Native.GetThreadPriority(Native.GetCurrentThread());
+        if (throttled)
+        {
+            if (level == -4) return;
+            Native.SetThreadPriority(Native.GetCurrentThread(), 0x20000); Native.SetThreadPriority(Native.GetCurrentThread(), 0x10000);
+        }
+        else if (level >= 0) Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+    }
     /// <summary>Leaves background mode on this thread until disposed; no-op when it was not active.</summary>
     internal static IDisposable Lift() => new Lifted();
     private sealed class Lifted : IDisposable
@@ -105,6 +120,7 @@ internal static class Native
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetLastInputInfo(ref LastInput info);
     [DllImport("shell32.dll")] internal static extern int SHQueryUserNotificationState(out int state);
     [DllImport("kernel32.dll")] internal static extern IntPtr GetCurrentThread();
+    [DllImport("kernel32.dll")] internal static extern int GetThreadPriority(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetThreadPriority(IntPtr thread, int priority);
 }

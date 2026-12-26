@@ -95,7 +95,7 @@ public sealed class LiveFileIndex : IAsyncDisposable
     private static bool IsWithin(string path, string root) => path.Equals(root, StringComparison.Ordinal) || path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     private void Pause()
     {
-        stop.Token.ThrowIfCancellationRequested();
+        stop.Token.ThrowIfCancellationRequested(); BackgroundPriority.Renew();
         try
         {
             while (userState.ShouldPauseBackgroundWork)
