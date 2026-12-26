@@ -22,6 +22,10 @@ public sealed class CompactFileIndex
     internal IndexPathOrder? CachedPathOrder => Volatile.Read(ref pathOrder);
     internal CompactFileIndex(IndexRecord[][] records, char[][] names, int count, int chars, int lastNameUsed, int searchable, int deleted = 0, IndexPathOrder? pathOrder = null)
         => (RecordBlocks, NameBlocks, Count, NameCharacterCount, LastNameUsed, SearchableCount, DeletedCount, this.pathOrder) = (records, names, count, chars, lastNameUsed, searchable, deleted, pathOrder);
+    private object lineage = new();
+    /// <summary>True when both snapshots come from the same scan, so an entry number means the same file in both.</summary>
+    public bool SharesEntriesWith(CompactFileIndex other) => ReferenceEquals(lineage, other.lineage);
+    internal object Lineage { get => lineage; init => lineage = value; }
     public int Count { get; }
     public int SearchableCount { get; }
     public int DeletedCount { get; }
@@ -39,8 +43,8 @@ public sealed class CompactFileIndex
         if (cached is not null && ReferenceEquals(cached, other.CachedPathOrder)) total += cached.StorageBytes;
         return total;
     }
-    public void PrepareSearch(CancellationToken token = default) => GetPathOrder(null, token);
-    internal IndexPathOrder GetPathOrder(IUserStateProvider? state, CancellationToken token)
+    public void PrepareSearch(CancellationToken token = default) => GetPathOrder(null, token, Environment.ProcessorCount);
+    internal IndexPathOrder GetPathOrder(IUserStateProvider? state, CancellationToken token, int workers = 1)
     {
         BackgroundGate.Wait(state, token);
         var cached = CachedPathOrder;
@@ -58,12 +62,24 @@ public sealed class CompactFileIndex
             cached = CachedPathOrder;
             if (cached is null || cached.Order.Length != Count)
             {
-                cached = IndexPathOrder.Build(this, cached, state, token);
+                cached = IndexPathOrder.Build(this, cached, state, token, workers);
                 Volatile.Write(ref pathOrder, cached);
             }
             return cached;
         }
         finally { Monitor.Exit(pathOrderGate); }
+    }
+    /// <summary>First ID stored in each name block, plus Count. Names are appended contiguously in ID order.</summary>
+    internal int[] NameBlockStarts()
+    {
+        var starts = new int[NameBlocks.Length + 1]; starts[^1] = Count;
+        for (int block = 1; block < NameBlocks.Length; block++)
+        {
+            int lo = starts[block - 1], hi = Count, target = block << NameShift;
+            while (lo < hi) { int mid = lo + (hi - lo) / 2; if (RecordUnchecked(mid).NameOffset < target) lo = mid + 1; else hi = mid; }
+            starts[block] = lo;
+        }
+        return starts;
     }
     internal static bool IsAsciiName(ReadOnlySpan<char> name) => System.Text.Ascii.IsValid(name);
     public IndexRecord this[int id] => (uint)id < (uint)Count ? RecordBlocks[id >> RecordShift][id & (RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
@@ -136,6 +152,26 @@ public sealed class CompactFileIndex
         }
         return values;
     }
+    private void Validate(int id)
+    {
+        var r = this[id]; int block = r.NameOffset >> NameShift, offset = r.NameOffset & (NameCapacity - 1);
+        bool root = (r.Flags & IndexEntryFlags.Root) != 0;
+        if (r.NameOffset < 0 || block >= NameBlocks.Length || r.NameLength < 1 || r.NameLength > NameCapacity ||
+            (long)offset + r.NameLength > (block == NameBlocks.Length - 1 ? LastNameUsed : NameCapacity) || r.Size < 0 ||
+            r.ModifiedUtcTicks < 0 || r.ModifiedUtcTicks > DateTime.MaxValue.Ticks ||
+            (r.Flags & ~(IndexEntryFlags.Directory | IndexEntryFlags.Root | IndexEntryFlags.Deleted | IndexEntryFlags.AsciiName)) != 0 ||
+            (root ? r.Parent != -1 || (r.Flags & IndexEntryFlags.Directory) == 0 : r.Parent < 0 || r.Parent >= id || (this[r.Parent].Flags & IndexEntryFlags.Directory) == 0))
+            throw new InvalidDataException("Dizin kaydı geçersiz.");
+        // Block scans rely on contiguous names; the only gap is the unused end of a full block.
+        long expected = id == 0 ? 0 : (long)this[id - 1].NameOffset + this[id - 1].NameLength;
+        if (r.NameOffset != expected && !(offset == 0 && block == (expected + NameCapacity - 1) >> NameShift))
+            throw new InvalidDataException("Ad havuzu sırası geçersiz.");
+        var name = GetName(in r);
+        if (name.Contains('\0') || (root ? !Path.IsPathFullyQualified(name) || name.StartsWith(@"\\") : name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual("..")))
+            throw new InvalidDataException("Dizin adı geçersiz.");
+        if (((r.Flags & IndexEntryFlags.AsciiName) != 0) != IsAsciiName(name))
+            throw new InvalidDataException("Dizin adı ASCII bayrağı geçersiz.");
+    }
     internal static CompactFileIndex ReadData(Stream stream, CancellationToken token = default, IUserStateProvider? userState = null)
     {
         using var header = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
@@ -159,26 +195,19 @@ public sealed class CompactFileIndex
         }
         long actualChars = 0; int searchable = 0, deleted = 0;
         var index = new CompactFileIndex(records, names, count, chars, lastUsed, 0);
-        for (int id = 0; id < count; id++)
+        ParallelSorter.For(records.Length, count < 16_384 ? 1 : Environment.ProcessorCount, token, b =>
         {
-            if ((id & 1023) == 0) BackgroundGate.Wait(userState, token);
-            var r = index[id]; int block = r.NameOffset >> NameShift, offset = r.NameOffset & (NameCapacity - 1);
-            bool root = (r.Flags & IndexEntryFlags.Root) != 0;
-            if (r.NameOffset < 0 || block >= nameCount || r.NameLength < 1 || r.NameLength > NameCapacity ||
-                (long)offset + r.NameLength > (block == nameCount - 1 ? lastUsed : NameCapacity) || r.Size < 0 ||
-                r.ModifiedUtcTicks < 0 || r.ModifiedUtcTicks > DateTime.MaxValue.Ticks ||
-                (r.Flags & ~(IndexEntryFlags.Directory | IndexEntryFlags.Root | IndexEntryFlags.Deleted | IndexEntryFlags.AsciiName)) != 0 ||
-                (root ? r.Parent != -1 || (r.Flags & IndexEntryFlags.Directory) == 0 : r.Parent < 0 || r.Parent >= id || (index[r.Parent].Flags & IndexEntryFlags.Directory) == 0))
-                throw new InvalidDataException("Dizin kaydı geçersiz.");
-            var name = index.GetName(id);
-            if (name.Contains('\0') || (root ? !Path.IsPathFullyQualified(name) || name.StartsWith(@"\\") : name.IndexOfAny('\\', '/') >= 0 || name.SequenceEqual(".") || name.SequenceEqual("..")))
-                throw new InvalidDataException("Dizin adı geçersiz.");
-            if (((r.Flags & IndexEntryFlags.AsciiName) != 0) != IsAsciiName(name))
-                throw new InvalidDataException("Dizin adı ASCII bayrağı geçersiz.");
-            actualChars += r.NameLength;
-            if ((r.Flags & IndexEntryFlags.Deleted) != 0) deleted++;
-            if ((r.Flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) searchable++;
-        }
+            BackgroundGate.Wait(userState, token);
+            int end = Math.Min(count, (b + 1) * RecordCapacity), found = 0, removed = 0; long characters = 0;
+            for (int id = b * RecordCapacity; id < end; id++)
+            {
+                index.Validate(id);
+                ref readonly var r = ref index.RecordUnchecked(id); characters += r.NameLength;
+                if ((r.Flags & IndexEntryFlags.Deleted) != 0) removed++;
+                if ((r.Flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) found++;
+            }
+            Interlocked.Add(ref actualChars, characters); Interlocked.Add(ref searchable, found); Interlocked.Add(ref deleted, removed);
+        });
         if (actualChars != chars) throw new InvalidDataException("Ad havuzu sayacı geçersiz.");
         int orderCount = header.ReadInt32(), groupCount = header.ReadInt32();
         if (orderCount != count || (groupCount != -1 && groupCount != count))
@@ -195,6 +224,8 @@ public sealed class CompactFileIndex
     }
 }
 
+internal readonly record struct PendingEntry(int NameStart, int NameLength, IndexEntryFlags Flags, long Size, long ModifiedUtcTicks);
+
 /// <summary>Append or edit staging. Unchanged blocks stay shared with immutable readers.</summary>
 public sealed class IndexSnapshotBuilder
 {
@@ -204,15 +235,16 @@ public sealed class IndexSnapshotBuilder
     private int count, chars, lastNameUsed, searchable, deleted;
     private bool sealedSnapshot;
     private readonly IndexPathOrder? previousPathOrder;
+    private readonly object lineage;
     private readonly object gate = new();
-    public IndexSnapshotBuilder() { records = new(); names = new(); }
+    public IndexSnapshotBuilder() { records = new(); names = new(); lineage = new(); }
     public IndexSnapshotBuilder(CompactFileIndex basis)
     {
         ArgumentNullException.ThrowIfNull(basis);
         records = new(basis.RecordBlocks); names = new(basis.NameBlocks);
         (count, chars, lastNameUsed, searchable) = (basis.Count, basis.NameCharacterCount, basis.LastNameUsed, basis.SearchableCount);
         deleted = basis.DeletedCount;
-        previousPathOrder = basis.CachedPathOrder;
+        previousPathOrder = basis.CachedPathOrder; lineage = basis.Lineage;
     }
     internal int Count => Volatile.Read(ref count);
     internal IndexRecord Record(int id) => (uint)id < (uint)count ? records[id >> CompactFileIndex.RecordShift][id & (CompactFileIndex.RecordCapacity - 1)] : throw new ArgumentOutOfRangeException(nameof(id));
@@ -246,6 +278,17 @@ public sealed class IndexSnapshotBuilder
             if ((flags & (IndexEntryFlags.Root | IndexEntryFlags.Deleted)) == 0) searchable++;
             if ((flags & IndexEntryFlags.Deleted) != 0) deleted++;
             return id;
+        }
+    }
+    /// <summary>Adds one directory listing under a single lock; returned IDs are consecutive.</summary>
+    internal int AddChildren(int parent, List<PendingEntry> entries, ReadOnlySpan<char> names)
+    {
+        lock (gate)
+        {
+            int first = count;
+            foreach (var entry in entries)
+                Add(parent, names.Slice(entry.NameStart, entry.NameLength), entry.Size, new DateTime(entry.ModifiedUtcTicks, DateTimeKind.Utc), entry.Flags);
+            return first;
         }
     }
     public void Update(int id, long size, DateTime modifiedUtc)
@@ -294,6 +337,6 @@ public sealed class IndexSnapshotBuilder
     }
     public CompactFileIndex Build()
     {
-        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted, previousPathOrder); }
+        lock (gate) { CheckOpen(); sealedSnapshot = true; return new(records.ToArray(), names.ToArray(), count, chars, lastNameUsed, searchable, deleted, previousPathOrder) { Lineage = lineage }; }
     }
 }

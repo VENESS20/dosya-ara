@@ -20,7 +20,7 @@ internal enum TermKind { Name, Path, Extension, Size, Date, Directory, File, Reg
 internal sealed record IndexTerm(TermKind Kind, string Value, bool Negated,
     long Minimum = long.MinValue, long Maximum = long.MaxValue, Regex? Regex = null)
 {
-    internal PreparedNamePattern? Prepared { get; } = Kind is TermKind.Name or TermKind.Directory or TermKind.File ? new(Value) : null;
+    internal PreparedNamePattern? Prepared { get; } = Kind is TermKind.Name or TermKind.Directory or TermKind.File or TermKind.Path ? new(Value) : null;
 }
 
 /// <summary>Query-owned folded literals; the small shared cache stores all UTF-16 equivalents of one folded character.</summary>
@@ -31,16 +31,19 @@ internal sealed class PreparedNamePattern
     internal bool IsAscii { get; }
     internal bool IsLiteral { get; }
     internal int PrefixLength { get; }
+    /// <summary>Longest folded run without wildcards; any match must contain it.</summary>
+    internal string LongestLiteral { get; }
     private readonly SearchValues<char>? candidates;
     internal PreparedNamePattern(string value)
     {
         int wildcard = value.AsSpan().IndexOfAny('*', '?');
         IsLiteral = wildcard < 0;
         PrefixLength = wildcard < 0 ? value.Length : wildcard;
-        IsAscii = true;
-        foreach (char c in value) if (c > 127) { IsAscii = false; break; }
         Folded = string.Create(value.Length, value, static (span, source) =>
         { for (int i = 0; i < span.Length; i++) span[i] = IndexText.Fold(source[i]); });
+        // Folding İ/ı yields I, so such text can still match ASCII names.
+        IsAscii = System.Text.Ascii.IsValid(Folded);
+        LongestLiteral = IsLiteral ? Folded : Folded.Split(['*', '?']).MaxBy(part => part.Length)!;
         if (IsLiteral && Folded.Length > 0)
             candidates = FirstCharacters.GetOrAdd(Folded[0], static first => new(() =>
             {
@@ -53,7 +56,7 @@ internal sealed class PreparedNamePattern
     {
         if (Folded.Length == 0) return true;
         if (text.Length < Folded.Length) return false;
-        if (asciiEntry && IsAscii) return text.IndexOf(Folded, StringComparison.OrdinalIgnoreCase) >= 0;
+        if (asciiEntry) return IsAscii && text.IndexOf(Folded, StringComparison.OrdinalIgnoreCase) >= 0;
         int offset = 0, maximum = text.Length - Folded.Length;
         while (offset <= maximum)
         {

@@ -9,6 +9,7 @@ namespace DosyaAra.App.ViewModels;
 public sealed class NameSearchRow
 {
     private readonly CompactFileIndex snapshot;
+    internal CompactFileIndex Snapshot => snapshot;
     internal object CollectionOwner { get; }
     internal int ResultPosition { get; }
     public int Id { get; }
@@ -55,6 +56,33 @@ public sealed class NameResultCollection : IList, IReadOnlyList<NameSearchRow>
             }
         }
     }
+    /// <summary>True when a newer snapshot would show exactly the same rows, so the list need not be replaced.</summary>
+    internal bool ShowsSame(CompactFileIndex newer, IReadOnlyList<int> newerIds, CancellationToken token)
+    {
+        // After a full scan the same number can denote another file, and the old list would keep the old index in memory.
+        if (newerIds.Count != ids.Count || !newer.SharesEntriesWith(snapshot)) return false;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            if (ids[i] != newerIds[i] || snapshot[ids[i]] != newer[newerIds[i]]) return false;
+        }
+        return true;
+    }
+    /// <summary>Finds rows of an earlier list here: by entry number within one scan, otherwise by full path.</summary>
+    internal IEnumerable<int> PositionsOf(NameSearchRow[] wanted)
+    {
+        if (wanted.Length == 0) yield break;
+        if (wanted[0].Snapshot.SharesEntriesWith(snapshot))
+        {
+            var remaining = wanted.Select(row => row.Id).ToHashSet();
+            for (int i = 0; i < ids.Count && remaining.Count > 0; i++) if (remaining.Remove(ids[i])) yield return i;
+            yield break;
+        }
+        var hashes = wanted.Select(row => string.GetHashCode(row.Name)).ToHashSet();
+        var paths = wanted.Select(row => row.Path).ToHashSet(StringComparer.Ordinal);
+        for (int i = 0; i < ids.Count && paths.Count > 0; i++)
+            if (hashes.Contains(string.GetHashCode(snapshot.GetName(ids[i]))) && paths.Remove(snapshot.GetPath(ids[i]))) yield return i;
+    }
     internal IEnumerable<string> FilePaths()
     {
         foreach (int id in ids)
@@ -93,6 +121,9 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     private volatile bool disposed, visible = true;
     private int indexNotificationPending;
     private CompactFileIndex? observedSnapshot;
+    // Long enough to merge the key presses of one burst, short enough to feel immediate.
+    private const int InputDelay = 15;
+    private const int RefreshDelay = 1000;
     private double searchMilliseconds;
     private string? statusNotice;
     private string query = "";
@@ -101,7 +132,7 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     public NameSearchViewModel(Func<CompactFileIndex> snapshots, IFileActions actions, IUiDispatcher dispatcher)
     { this.snapshots = snapshots; this.actions = actions; this.dispatcher = dispatcher; }
     public NameSearchViewModel(LiveFileIndex index, IFileActions actions, IUiDispatcher dispatcher) : this(() => index.Snapshot, actions, dispatcher)
-    { live = index; live.Changed += IndexChanged; }
+    { live = index; live.PreparesOrders = visible; live.Changed += IndexChanged; }
     public string Query { get => query; set { if (query == value) return; query = value ?? ""; Notify(); Schedule(); } }
     public IndexSort Sort { get => sort; set { if (sort == value) return; sort = value; Notify(); Schedule(); } }
     public bool Descending { get => descending; set { if (descending == value) return; descending = value; Notify(); Schedule(); } }
@@ -110,7 +141,7 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         get => visible;
         set
         {
-            if (visible == value) return; visible = value; Notify();
+            if (visible == value) return; visible = value; if (live is not null) live.PreparesOrders = value; Notify();
             if (value) Schedule();
             else { CancelPending(); Results = null; observedSnapshot = null; Notify(nameof(Results)); }
         }
@@ -119,6 +150,8 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
     public string Status { get; private set; } = "Ad veya sorgu yazın.";
     public string? Error { get; private set; }
     public bool IsIndexing { get; private set; }
+    /// <summary>Raised around a replacement caused only by index changes, so the view can keep its position.</summary>
+    internal event Action? Refreshing, Refreshed;
     public event EventHandler<IReadOnlyList<string>>? FileScopeRequested;
     public event EventHandler<IReadOnlyList<string>>? DragRequested;
     public event EventHandler<IReadOnlyList<string>>? ClipboardRequested;
@@ -131,15 +164,17 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
             Interlocked.Exchange(ref indexNotificationPending, 0);
             if (disposed || !visible) return;
             var current = snapshots();
-            if (!ReferenceEquals(current, observedSnapshot)) { observedSnapshot = current; Schedule(); }
+            // A running search is never restarted: it publishes first, then notices the newer snapshot itself.
+            if (!ReferenceEquals(current, observedSnapshot) && Volatile.Read(ref pending) is null) Refresh();
             else RefreshStatus();
         });
     }
     private void CancelPending()
     { Interlocked.Increment(ref generation); var old = Interlocked.Exchange(ref pending, null); try { old?.Cancel(); } catch (ObjectDisposedException) { } }
-    private void Schedule() { if (disposed) return; CancelPending(); if (visible) _ = RunAsync(100); }
+    private void Schedule() { if (disposed) return; CancelPending(); if (visible) _ = RunAsync(InputDelay); }
+    private void Refresh() => _ = RunAsync(observedSnapshot is null ? InputDelay : Math.Max(RefreshDelay, (int)Math.Min(30_000, searchMilliseconds * 20)), refresh: true);
     public Task SearchNowAsync() { CancelPending(); return disposed || !visible ? Task.CompletedTask : RunAsync(0); }
-    private async Task RunAsync(int delay)
+    private async Task RunAsync(int delay, bool refresh = false)
     {
         var owner = new CancellationTokenSource();
         var replaced = Interlocked.Exchange(ref pending, owner);
@@ -149,28 +184,38 @@ public sealed class NameSearchViewModel : ObservableObject, IDisposable
         try
         {
             if (delay > 0) await Task.Delay(delay, token).ConfigureAwait(false);
-            var snapshot = snapshots();
+            var snapshot = snapshots(); var shown = refresh ? Results : null;
             var output = await Task.Run(() =>
             {
                 var watch = Stopwatch.StartNew();
                 var parsed = IndexQueryParser.Parse(text);
                 var found = new IndexSearchEngine().Search(snapshot, parsed, ordering, reverse, token);
+                if (found.Succeeded && shown?.ShowsSame(snapshot, found.Ids, token) == true)
+                    return (Rows: shown, found.Error, Elapsed: watch.Elapsed.TotalMilliseconds);
                 var rows = found.Succeeded ? new NameResultCollection(snapshot, found.Ids, parsed, token) : null;
                 return (Rows: rows, found.Error, Elapsed: watch.Elapsed.TotalMilliseconds);
             }, token).ConfigureAwait(false);
             await PublishAsync(() =>
             {
                 if (!Current()) return;
-                if (!ReferenceEquals(snapshot, snapshots())) { Schedule(); return; }
-                observedSnapshot = snapshot; Results = output.Rows; Error = output.Error; statusNotice = null;
-                searchMilliseconds = output.Elapsed; RefreshStatus();
-                NotifyAll();
+                Interlocked.CompareExchange(ref pending, null, owner);
+                bool same = shown is not null && ReferenceEquals(shown, output.Rows) && ReferenceEquals(shown, Results);
+                observedSnapshot = snapshot; searchMilliseconds = output.Elapsed;
+                if (same) RefreshStatus();
+                else
+                {
+                    if (refresh) Refreshing?.Invoke();
+                    Results = output.Rows; Error = output.Error; statusNotice = null; RefreshStatus();
+                    NotifyAll();
+                    if (refresh) Refreshed?.Invoke();
+                }
+                if (!ReferenceEquals(snapshot, snapshots())) Refresh();
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            await PublishAsync(() => { if (Current()) { Results = null; Error = ex.Message; Status = ex.Message; NotifyAll(); } }).ConfigureAwait(false);
+            await PublishAsync(() => { if (Current()) { Interlocked.CompareExchange(ref pending, null, owner); Results = null; Error = ex.Message; Status = ex.Message; NotifyAll(); } }).ConfigureAwait(false);
         }
         finally { Interlocked.CompareExchange(ref pending, null, owner); owner.Dispose(); }
         bool Current() => !disposed && visible && !token.IsCancellationRequested && run == Volatile.Read(ref generation);

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using DosyaAra.App.ViewModels;
 using DosyaAra.Core.Index;
 
@@ -10,7 +11,34 @@ public partial class NameSearchView : UserControl
 {
     private Point dragOrigin;
     private bool dragging;
-    public NameSearchViewModel? Model { get => DataContext as NameSearchViewModel; set => DataContext = value; }
+    public NameSearchViewModel? Model { get => DataContext as NameSearchViewModel; set
+    {
+        if (Model is { } old) { old.Refreshing -= KeepPosition; old.Refreshed -= RestorePosition; }
+        DataContext = value;
+        if (value is not null) { value.Refreshing += KeepPosition; value.Refreshed += RestorePosition; }
+    } }
+    private double keptOffset;
+    private NameSearchRow[] keptRows = [];
+    /// <summary>Files keep changing in the background; the list must not jump to the top or lose its selection.</summary>
+    private void KeepPosition()
+    {
+        keptOffset = Scroller()?.VerticalOffset ?? 0;
+        keptRows = ResultList.SelectedItems.Count is > 0 and <= 100 ? Selected() : [];
+    }
+    private void RestorePosition()
+    {
+        var rows = keptRows; keptRows = [];
+        if (Model?.Results is not { } results) return;
+        foreach (int position in results.PositionsOf(rows)) ResultList.SelectedItems.Add(results[position]);
+        // Also from the top: replacing the rows can move the list by itself.
+        ResultList.UpdateLayout(); Scroller()?.ScrollToVerticalOffset(keptOffset);
+    }
+    private ScrollViewer? Scroller()
+    {
+        DependencyObject? node = ResultList;
+        while (node is not null and not ScrollViewer) node = VisualTreeHelper.GetChildrenCount(node) > 0 ? VisualTreeHelper.GetChild(node, 0) : null;
+        return node as ScrollViewer;
+    }
     public NameSearchView()
     {
         InitializeComponent();

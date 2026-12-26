@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.IO.Enumeration;
 using System.Threading.Channels;
 
 namespace DosyaAra.Core.Index;
@@ -9,6 +8,8 @@ public sealed record IndexBuildOptions
     public required IReadOnlyList<string> Roots { get; init; }
     public IReadOnlyList<string> ExcludedDirectories { get; init; } = ["$Recycle.Bin", "System Volume Information", @"Windows\WinSxS"];
     public int MaxWorkers { get; init; } = Math.Max(1, Environment.ProcessorCount / 4);
+    /// <summary>First or user-requested scan: more workers and normal disk priority. Fullscreen pauses still apply.</summary>
+    public bool Fast { get; init; }
     public Action<IndexWorkerState>? WorkerStarted { get; init; }
     public Action<IndexBuildProgress>? Progress { get; init; }
 }
@@ -32,8 +33,8 @@ public sealed class FileIndexBuilder
             .OrderBy(p => p.Length).ToArray();
         string[] excludes = options.ExcludedDirectories.Select(e => e.Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar)).ToArray();
         if (excludes.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Boş dışlama kalıbı.");
-        int workers = Math.Min(options.MaxWorkers, Math.Max(1, Environment.ProcessorCount / 4));
-        return new Scan(roots, excludes, workers, options.WorkerStarted, options.Progress, userState ?? new WindowsUserStateProvider(), cancellationToken).Start(inline);
+        int workers = options.Fast ? Math.Clamp(Environment.ProcessorCount, 1, 16) : Math.Min(options.MaxWorkers, Math.Max(1, Environment.ProcessorCount / 4));
+        return new Scan(roots, excludes, workers, options.Fast, options.WorkerStarted, options.Progress, userState ?? new WindowsUserStateProvider(), cancellationToken).Start(inline);
     }
     private static string LocalRoot(string path)
     {
@@ -43,7 +44,7 @@ public sealed class FileIndexBuilder
             throw new ArgumentException("Ağ/özel aygıt kökleri desteklenmez.");
         return Path.TrimEndingDirectorySeparator(full);
     }
-    private sealed class Scan(string[] roots, string[] excludes, int workers, Action<IndexWorkerState>? observer, Action<IndexBuildProgress>? progress,
+    private sealed class Scan(string[] roots, string[] excludes, int workers, bool fast, Action<IndexWorkerState>? observer, Action<IndexBuildProgress>? progress,
         IUserStateProvider userState, CancellationToken token)
     {
         private readonly IndexSnapshotBuilder builder = new();
@@ -102,7 +103,8 @@ public sealed class FileIndexBuilder
         {
             try
             {
-                using var priority = new BackgroundPriority(observer);
+                var listing = new Listing();
+                using var priority = new BackgroundPriority(observer, fast);
                 while (queue.Reader.WaitToReadAsync(abort.Token).AsTask().GetAwaiter().GetResult())
                 {
                     while (queue.Reader.TryRead(out var item))
@@ -110,7 +112,7 @@ public sealed class FileIndexBuilder
                         try
                         {
                             WaitForUser(); ReportProgress();
-                            try { ScanDirectory(item.Id, item.Root); }
+                            try { ScanDirectory(item.Id, item.Root, listing); }
                             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Error(item.Root ?? "Dizin #" + item.Id, e); }
                         }
                         finally
@@ -150,6 +152,7 @@ public sealed class FileIndexBuilder
         }
         private bool SafeDirectory(string path)
         {
+            // Checked once per selected root; DirectoryLister never follows links below it.
             if (OperatingSystem.IsWindows() && new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Network)
                 throw new IOException("Ağ sürücüleri desteklenmez.");
             // Direct enumeration deliberately has no v1 directory leases. Recheck all known ancestors.
@@ -164,39 +167,59 @@ public sealed class FileIndexBuilder
             }
             return true;
         }
-        private void ScanDirectory(int id, string? root)
+        /// <summary>Worker-owned buffer, so the shared index is locked once per batch instead of once per entry.</summary>
+        private sealed class Listing
+        {
+            private const int BatchSize = 4096;
+            private readonly List<PendingEntry> entries = new();
+            private char[] names = new char[16 * 1024];
+            private int used;
+            internal readonly byte[] Buffer = new byte[DirectoryLister.BufferSize];
+            internal bool IsFull => entries.Count >= BatchSize;
+            internal void Clear() { entries.Clear(); used = 0; }
+            internal void Add(DirectoryLister entry)
+            {
+                var name = entry.Name;
+                if (names.Length - used < name.Length) Array.Resize(ref names, Math.Max(names.Length * 2, used + name.Length));
+                name.CopyTo(names.AsSpan(used));
+                entries.Add(new(used, name.Length, entry.IsDirectory ? IndexEntryFlags.Directory : IndexEntryFlags.None,
+                    entry.IsDirectory ? 0 : entry.Size, entry.ModifiedUtcTicks));
+                used += name.Length;
+            }
+            internal void Flush(Scan scan, int parent)
+            {
+                if (entries.Count == 0) return;
+                int first = scan.builder.AddChildren(parent, entries, names.AsSpan(0, used));
+                for (int i = 0; i < entries.Count; i++)
+                    if ((entries[i].Flags & IndexEntryFlags.Directory) != 0)
+                    {
+                        Interlocked.Increment(ref scan.pending);
+                        scan.queue.Writer.TryWrite((first + i, null));
+                    }
+                Clear();
+            }
+        }
+        private void ScanDirectory(int id, string? root, Listing listing)
         {
             string path = root ?? builder.GetPath(id);
-            if (!SafeDirectory(path)) return;
+            if (root is not null && !SafeDirectory(path)) return;
             if (selectedRoots.TryGetValue(path, out int position)) Volatile.Write(ref visitedRoots[position], 1);
             if (root is not null) id = builder.AddRoot(path, Directory.GetLastWriteTimeUtc(path));
-            int parent = id;
-            var enumerable = new FileSystemEnumerable<int>(path, (ref FileSystemEntry entry) =>
+            listing.Clear();
+            using var entries = new DirectoryLister(path, listing.Buffer);
+            try
             {
-                try
+                while (true)
                 {
-                    int child = builder.Add(parent, entry.FileName, entry.IsDirectory ? 0 : entry.Length,
-                        entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory ? IndexEntryFlags.Directory : IndexEntryFlags.None);
-                    if (entry.IsDirectory)
-                    {
-                        Interlocked.Increment(ref pending);
-                        queue.Writer.TryWrite((child, null));
-                    }
-                    return child;
+                    WaitForUser(); // also between excluded entries
+                    if (!entries.Next()) break;
+                    if ((entries.Attributes & FileAttributes.ReparsePoint) != 0) { Interlocked.Increment(ref reparse); continue; }
+                    if (entries.IsDirectory && Excluded(entries.Name, path)) continue;
+                    listing.Add(entries);
+                    if (listing.IsFull) listing.Flush(this, id);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Error(path, e); return -1; }
-            }, new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0, ReturnSpecialDirectories = false })
-            {
-                ShouldIncludePredicate = (ref FileSystemEntry entry) =>
-                {
-                    // MoveNext may inspect many excluded entries before yielding a single included one.
-                    WaitForUser();
-                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) { Interlocked.Increment(ref reparse); return false; }
-                    return !entry.IsDirectory || !Excluded(entry.FileName, entry.Directory);
-                }
-            };
-            using var iterator = enumerable.GetEnumerator();
-            while (true) { WaitForUser(); if (!iterator.MoveNext()) break; }
+            }
+            finally { listing.Flush(this, id); } // an error midway keeps what was already listed
         }
         private bool Excluded(ReadOnlySpan<char> name, ReadOnlySpan<char> directory)
         {

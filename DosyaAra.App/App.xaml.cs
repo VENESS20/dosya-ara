@@ -43,7 +43,7 @@ public partial class App : Application
             main.StateChanged += (_, _) => { if (main.WindowState != WindowState.Minimized) restoreState = main.WindowState; };
             main.ReindexRequested += (_, _) => index?.RequestRescan();
             main.IndexSettingsApplied += async (_, changed) => await ApplyPreferencesAsync(changed);
-            await ConfigureIndexAsync(settings, settings.DefaultNameMode);
+            await ConfigureIndexAsync(settings, settings.DefaultNameMode, fastStart: !startInTray);
             if (exiting) return;
             desktop = new WindowsDesktopIntegration(main, lifetime, () => index?.RequestRescan(), () => _ = ExitAsync(),
                 HotkeyGesture.TryParse(settings.Hotkey, out var gesture) ? gesture : HotkeyGesture.Default);
@@ -66,7 +66,7 @@ public partial class App : Application
         if (main.WindowState == WindowState.Minimized) main.WindowState = restoreState;
         main.Show(); main.Activate(); main.FocusSearchInput();
     }
-    private async Task ConfigureIndexAsync(WindowSettings value, bool nameMode)
+    private async Task ConfigureIndexAsync(WindowSettings value, bool nameMode, bool fastStart = true)
     {
         await configuration.WaitAsync();
         try
@@ -76,7 +76,7 @@ public partial class App : Application
             if (index is not null) await index.DisposeAsync();
             var options = IndexPreferences.BuildOptions(value);
             var cache = new IndexSnapshotStore(Path.Combine(SettingsStore.DefaultDirectory, "index.bin"), IndexPreferences.CacheKey(options));
-            index = new LiveFileIndex(options, cache);
+            index = new LiveFileIndex(options, cache, fastStart: fastStart);
             names = new NameSearchViewModel(index, new IndexFileActions(), new WpfUiDispatcher(Dispatcher));
             main.ConfigureNameMode(names, nameMode); names.Query = value.NameQuery;
             _ = ObserveIndexAsync(index);
@@ -102,8 +102,10 @@ public partial class App : Application
             var executable = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "DosyaAra.App.exe");
             if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) executable = Path.Combine(AppContext.BaseDirectory, "DosyaAra.App.exe");
             new StartupRegistration(executable, startInTray: true).SetEnabled(changed.StartWithWindows);
+            // Changing only the hotkey or startup choice must not throw the index away and scan every drive again.
+            bool sameIndex = index is not null && IndexPreferences.CacheKey(IndexPreferences.BuildOptions(settings)) == IndexPreferences.CacheKey(IndexPreferences.BuildOptions(changed));
             settings = changed; main.SetPreferences(changed);
-            await ConfigureIndexAsync(changed, nameMode);
+            if (!sameIndex) await ConfigureIndexAsync(changed, nameMode);
         }
         catch (Exception ex) { main.SetDesktopWarning("Ayar uygulanamadı: " + ex.Message); }
     }

@@ -31,6 +31,8 @@ public static class IndexQueryParser
             string value = colon < 0 ? raw : raw[(colon + 1)..];
             if (value.Length == 0 && field is not ("klasor" or "dosya"))
                 throw new IndexQueryException("Boş arama değeri: " + field);
+            // Names never hold separators, so typed text such as C:\Users or src\main means the full path.
+            if (raw.Contains('\\') && (colon < 0 || (colon == 1 && char.IsAsciiLetter(raw[0]) && raw[2] == '\\'))) (field, value) = ("yol", raw);
             IndexTerm term;
             switch (field)
             {
@@ -63,6 +65,7 @@ public static class IndexQueryParser
         }
         return new(terms.ToArray());
     }
+    internal static Regex Clone(Regex source) => TurkishRegex(source.ToString(), source.MatchTimeout);
     private static Regex TurkishRegex(string pattern, TimeSpan timeout)
     {
         // Regex captures the construction culture. Do not rewrite regex source: that corrupts ranges,
