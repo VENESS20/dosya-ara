@@ -39,7 +39,7 @@ dotnet build DosyaAra.App -c Release
 .\DosyaAra.App\bin\Release\net8.0-windows\DosyaAra.App.exe
 ```
 
-The first start scans all local drives; you can use the window while it runs. Scanning 2.4 million files and folders took about a minute on the computer above; a slower or busier disk takes longer. The index is saved to disk, so it is ready right away on later starts.
+The first start scans all local drives; you can use the window while it runs. Scanning 2.4 million files and folders took between one and two and a half minutes on the computer above; a slower or busier disk takes longer. The index is saved to disk, so it is ready right away on later starts.
 
 ## Usage
 

@@ -181,7 +181,7 @@ Aynı tam koşuda değişmemiş v1 benchmark'ı50.000 dosya/803.550.000baytta ba
 | Değişiklikten sonra dizini yayımlama | — | 640–700 ms | 37–81 ms |
 | Kayıtlı dizini yükleme | — | 2.077 ms | 1.257–1.629 ms |
 
-Aynı diskin ilk taraması: önceki sürüm 55 saniyede 162.157 girdiye ulaştı, yeni sürüm 75 saniyede 2.043.806 girdiye (yaklaşık %92). Bu sayılar disk önbelleği kısmen doluyken alındı. Bilgisayar yoğunken yapılan başka bir ölçümde tarama 200 saniyede %98'e geldi; ilk tarama süresi makinenin o anki yüküne çok bağlıdır. Kurulan uygulamada kayıtlı dizinle açılıştan sonraki tam tarama, 2.438.006 girdiyle 68 saniyede tamamlandı; arama bu sırada da çalıştı.
+Aynı diskin ilk taraması: önceki sürüm 55 saniyede 162.157 girdiye ulaştı, yeni sürüm 75 saniyede 2.043.806 girdiye (yaklaşık %92). Bu sayılar disk önbelleği kısmen doluyken alındı. Bilgisayar yoğunken yapılan başka bir ölçümde tarama 200 saniyede %98'e geldi; ilk tarama süresi makinenin o anki yüküne çok bağlıdır. Kurulan uygulamada kayıtlı dizinle açılıştan sonraki tam tarama, 2.438.006 girdiyle bir kez 68, bir kez de yaklaşık 145 saniyede tamamlandı; arama bu sırada da çalıştı. Boştaki yük 40 saniyede 34,8 sn işlemci süresinden, pencere küçültülmüşken 20 saniyede 0,9 sn işlemci süresine indi (aynı bilgisayar, normal kullanım).
 
 İçerik arama testi (50.000 dosya, 803.550.000 bayt): bağımsız referansla aynı 1.000 eşleşme. Yoğun makinede referans 1.153,3 sn, paralel 81,7 sn (14,1×).
 
